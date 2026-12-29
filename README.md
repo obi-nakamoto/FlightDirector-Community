@@ -1,8 +1,8 @@
-# Flight Director
+# Flight Director | Open-Source AI Development Suite
 
 **Your idea. Your AI development team. Your software.**
 
-Flight Director is a local-first, model-agnostic AI development workspace designed to take a software project from an idea through research, planning, implementation, independent review and delivery. Its goal is to make that process accessible to new creators while giving experienced developers control over their tools, models and project data.
+Flight Director is an open-source, local-first AI development suite with model-agnostic, multi-agent orchestration, designed to take a software project from an idea through research, planning, implementation, independent review and delivery. Its goal is to make that process accessible to new creators while giving experienced developers control over their tools, models and project data.
 
 Instead of managing a collection of AI chats yourself, describe the outcome you want, let a team of specialized agents coordinate the work, and follow their progress through Flight Paths. Review the evidence and decide what is ready to share.
 
