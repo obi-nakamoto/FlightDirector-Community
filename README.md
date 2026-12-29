@@ -6,8 +6,19 @@ Flight Director is a local-first, model-agnostic AI development workspace design
 
 Instead of managing a collection of AI chats yourself, describe the outcome you want, let a team of specialized agents coordinate the work, and follow their progress through Flight Paths. Review the evidence and decide what is ready to share.
 
-> **Community source preview · Apache 2.0**  
-> Based on 1.0.39 with a proposed fix for accidental Resume after Restore. This is an evaluation build for a fresh workspace, not a supported desktop release. Public installers and automatic updates are not available yet.
+## Try Flight Director Community 1.0.39
+
+[Download for Windows (x64)](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.39/FlightDirector-Community-1.0.39-Windows-x64-Setup.exe) | [Download for Mac (Universal)](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.39/FlightDirector-Community-1.0.39-Mac-Universal.dmg) | [SHA-256 checksums](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.39/SHA256SUMS.txt)
+
+**Windows 11** · Open the setup file and choose **Install**. Look for the publisher **Scott Faunce**. Flight Director opens in your browser and runs on your computer. Reopen it from the Start menu.
+
+**macOS 13.5 or later** · Open the disk image, drag **Flight Director Community** into **Applications**, then open the app. The download supports Apple silicon and Intel.
+
+**Start with a sample project.** Choose **Start tour**, then **Projects → New project**. Try “Build a shift handoff board. Show open tasks, who owns each one and what needs attention next.” Choose **Create project**. You can explore and save the brief before connecting an AI service.
+
+Use a fresh workspace and fictional data. To build with agents, connect a compatible provider, check your usage settings and choose **Work on project**. Follow the team in **Flight Paths**. Connected services may receive project details and charge for usage.
+
+This preview checks for signed Community updates. Some changes will require a new installer. If your computer blocks installation, keep its security settings in place and check with your IT team.
 
 ## What makes Flight Director different
 
@@ -28,9 +39,9 @@ Instead of managing a collection of AI chats yourself, describe the outcome you 
 | Deliver | Prepare and review a proposed release. |
 | Maintain | The longer-term goal is monitored maintenance and evidence-based improvement. |
 
-The public preview is intentionally limited. It includes the coordinator, project rooms, tests and synthetic examples. Desktop packaging, public update delivery and live deployment are not part of this preview. See the scope below before evaluating it.
+The public preview is intentionally limited. It includes the coordinator, project rooms, tests and synthetic examples. Use the desktop downloads above for signed updates. Live deployment is outside the scope of this preview. See the scope below before evaluating it.
 
-## Try a first project
+## Run from source (optional)
 
 1. Install Node.js 24. Use a separate local account or a disposable development environment with no saved logins. Close any other instance using port 4317.
 2. Open a terminal in the folder containing this README. Run `cd FlightDirector`. For a first look without starting AI work, run `FD_TEST_OFFLINE=1 node server.mjs` on macOS or Linux. In PowerShell, run `$env:FD_TEST_OFFLINE="1"` followed by `node server.mjs`. Keep the window open. This test mode is not a network sandbox.
@@ -52,6 +63,6 @@ We welcome thoughtful feedback, reproducible issues and suggestions. Please read
 
 ## Scope
 
-The source preview includes the coordinator, project room, tests and synthetic examples. The built-in GitHub adapter refuses API writes. The browser startup path blocks private maintainer operations. Some screens describe desktop-only workflows. The sample owner, game and server profiles are test data. Do not use them for publishing. The examples do not authorize a live deployment. There is no public binary, automatic update service, production signing key or configured release destination. Check published source revisions manually and keep backups. Do not install this snapshot over a desktop workspace. Provider subscriptions, GitHub access and deployment permission are separate.
+The source preview includes the coordinator, project room, tests and synthetic examples. The built-in GitHub adapter refuses API writes. The browser startup path blocks private maintainer operations. Some screens describe desktop-only workflows. The sample owner, game and server profiles are test data. Do not use them for publishing. The examples do not authorize a live deployment. The source checkout does not update itself. Check published revisions manually and keep backups. Do not install this snapshot over a desktop workspace. Provider subscriptions, GitHub access and deployment permission are separate.
 
 See [contributing](CONTRIBUTING.md), [workspace notes](FlightDirector/README.md) and [third-party notices](NOTICE). Original Flight Director code is offered under [Apache License 2.0](LICENSE). Bundled third-party works keep their own licenses.
