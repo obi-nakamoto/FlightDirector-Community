@@ -1,0 +1,22 @@
+Flight Director source preview
+
+Original Flight Director code is covered by the Apache License, Version 2.0.
+The following bundled works retain their separate terms.
+
+Playwright Core 1.66.0 and dependencies
+  FlightDirector/vendor/playwright-core/LICENSE
+  FlightDirector/vendor/playwright-core/NOTICE
+  FlightDirector/vendor/playwright-core/ThirdPartyNotices.txt
+  See also the .LICENSE files in the vendor tree.
+
+Inter font, SIL Open Font License 1.1
+  FlightDirector/licenses/Inter.txt
+
+Lucide icons, ISC and MIT terms
+  FlightDirector/licenses/Lucide.txt
+
+fflate, MIT
+  FlightDirector/licenses/fflate.txt
+
+The source preview does not bundle AI models, subscriptions, GitHub access,
+a native desktop runtime or a production signing identity.

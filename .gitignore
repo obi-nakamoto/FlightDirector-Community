@@ -1,0 +1,15 @@
+**/data/
+**/Updates/
+**/Snapshots/
+**/Connections/
+**/Access/
+.env*
+*.pem
+*.key
+*.p12
+*.pfx
+*.mobileprovision
+*.dmg
+*.zip
+*.log
+.DS_Store
