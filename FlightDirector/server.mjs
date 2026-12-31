@@ -1,6 +1,6 @@
 import {staffingPlan,profilePreview} from './staffing.mjs'
 import {autoReview,insights} from './continuity.mjs'
-import { connectionsFor, setupTools, desktopMac, desktopSetup, stopSetup } from './setup.mjs'
+import { screenText, connectionsFor, setupTools, desktopMac, desktopSetup, stopSetup } from './setup.mjs'
 import { sourceIndex, portableWorkspace, memoryPending, checkPin, savePin, playbooks, checklistSuggestions } from './director.mjs'
 import { notices, checkHeartbeats } from './notices.mjs'
 import { privateChannel } from './channel.mjs'
@@ -11,6 +11,7 @@ import { publishTools } from './publish.mjs'
 import { github, request } from './github.mjs'
 import { takeovers } from './takeover.mjs'
 import { assignments } from './acceptance.mjs'
+import {failedView} from './lead.mjs'
 import { withEvidence, currentRun, currentIssue } from './evidence.mjs'
 import {
   stopPreviews,
@@ -137,22 +138,20 @@ function working() {
     busy(s)
   )
 }
-function canRestart() {
-  for (const [id, last] of editors)
-    if (performance.now() - last > 120_000) editors.delete(id)
-  return (
-    desktop?.idleRestart === true &&
-    desktop.automatic &&
-    desktop.pending &&
-    !desktop.install &&
-    !(desktop.postponed > Date.now()) &&
-    !desktop.checking &&
-    !editors.size &&
-    !working() &&
-    !monitor.pending &&
-    !monitor.polling &&
-    !catalog.pending
-  )
+function restartBlocker() {
+  for (const [id,last] of editors) if(performance.now()-last>120000) editors.delete(id)
+  if(!desktop?.idleRestart || !desktop.automatic || !desktop.pending || desktop.install || desktop.postponed>Date.now()) return 'Automatic restart is off or postponed.'
+  if(editors.size)return 'Finish or save your draft and close any open dialog in all Flight Director windows.'
+  if(desktop.checking || feed?.status.checking)return 'Checking for updates.'
+  if(monitor.pending || monitor.polling || catalog.pending)return 'Checking AI services and usage.'
+  if(working())return 'Work, file transfers or checks are still running.'
+  return ''
+}
+function canRestart(){return !restartBlocker()}
+function observeWait(){
+  if(!desktop?.pending || !desktop.idleRestart || !desktop.automatic || desktop.install)return
+  const reason=restartBlocker()
+  return reason ? 'Waiting. '+reason : requested ? 'Restart requested.' : restartAt ? 'Restarting shortly.' : 'Ready. FD will restart after one uninterrupted idle minute.'
 }
 function observeIdle() {
   if (!canRestart()) return resetIdle()
@@ -255,7 +254,7 @@ const server = http.createServer(async (req, res) => {
         if (req.headers['x-fd'] !== 'local') return json({}, 403)
         clientActivity(req)
         const view = url.searchParams.get('paths')
-        const rev = nonce + revision + (view === null ? '' : '/paths/' + view)
+        const rev = nonce + revision + (desktop?.pending ? '/'+(observeWait()||'') : '') + (view === null ? '' : '/paths/' + view)
         if (url.searchParams.get('rev') === rev) return json(null)
         const ready = (a) => keyAvailable(dir, a)
         const agentRoutes = agentPreviews(s, monitor.data, ready)
@@ -270,6 +269,7 @@ const server = http.createServer(async (req, res) => {
           error: currentIssue(p),
           browserRecord: undefined,
           browserReport: currentRun(p)?.path,
+          failedView:failedView(currentRun(p)),
           edits:p.takeover?.sourceIndex?Object.entries(sourceIndex(p.files)).filter(([n,h])=>n!=='HANDOFF.md'&&p.takeover.sourceIndex[n]!==h).length:null,
           files: withEvidence(p),
           pendingBrowser:
@@ -304,7 +304,7 @@ const server = http.createServer(async (req, res) => {
               : undefined,
           scoutAlerts: alerts.status,
           desktop: desktop
-            ? { ...desktop, restartAt, github: feed?.status }
+            ? { ...desktop, restartAt, idleMessage:observeWait(), github: feed?.status }
             : undefined,
           version,
           active,
@@ -365,7 +365,7 @@ const server = http.createServer(async (req, res) => {
             'public/inter.woff2',
             'public/icons.js',
             'public/help.js',
-            'access.mjs','public/access.js','public/project.js','setup.mjs','public/setup.js','security.mjs','continuity.mjs','continuity.test.mjs','lead.mjs','staffing.mjs','public/staffing.js','staffing.test.mjs',
+            'access.mjs','public/access.js','public/project.js','setup.mjs','public/setup.js','security.mjs','continuity.mjs','continuity.test.mjs','lead.mjs','browsersteps.mjs','crew.mjs','public/chief.css','staffing.mjs','public/staffing.js','staffing.test.mjs',
             'publish.mjs','public/publish.js','public/publish.css',
             'public/tour.js',
             'public/proposals.js',
@@ -439,6 +439,10 @@ const server = http.createServer(async (req, res) => {
       parts.push(part)
     }
     const body = JSON.parse(Buffer.concat(parts))
+    if(route==='/action'&&body.action==='screenText'){
+      if(engine.ownerReviewOnly)throw Error('Open Chief chat in your regular workspace.')
+      return json({text:await screenText(body.content)})
+    }
     if (route === '/updates') {
       if (
         !managed ||
@@ -514,6 +518,11 @@ const server = http.createServer(async (req, res) => {
       publish ??= publishTools(engine)
       return json(await publish(body))
     }
+    if(route==='/action'&&body.action==='follow'){
+      const r=await git.action({...body,op:'follow',closed:()=>res.destroyed})
+      if(r.id&&bench.control)bench.control.abort()
+      return json(r)
+    }
     if (route === '/github') return json(await git.action(body))
     if (
       git.writing &&
@@ -583,7 +592,7 @@ const server = http.createServer(async (req, res) => {
     if (route === '/action' && body.action === 'dream' && !engine.sameSharing(body))
       throw Error('Reopen Start a dream to review the current sharing mode.')
     if (route === '/action' && [
-      'providerAccess','staffing','fillProfiles','create','modelDecision', 'cortex', 'deleteProject', 'chat', 'dream', 'continueDream', 'stopDream', 'askDream', 'shelveDream',
+      'cancelWait','providerAccess','staffing','fillProfiles','create','modelDecision', 'cortex', 'deleteProject','conversation', 'chat', 'dream', 'continueDream', 'stopDream', 'askDream', 'shelveDream',
       'deleteDream', 'promoteDream', 'start', 'verifyProject', 'approve', 'update',
     ].includes(body.action)) {
       const result = engine.saveRequest(body, () => {
@@ -731,8 +740,9 @@ server.listen(port, '127.0.0.1', () => {
   }
   save()
   if (managed) {
-    process.on('disconnect', () => {
+    process.on('disconnect', async () => {
       stopPreviews()
+      await stopSetup()
       process.exit(0)
     })
     process.on('message', (m) => {
@@ -773,7 +783,7 @@ server.listen(port, '127.0.0.1', () => {
           'tour.js',
           'proposals.js',
           'scouts.js',
-          'help.css',
+          'help.css','chief.css',
           'project.js', 'publish.js', 'access.js', 'setup.js', 'staffing.js', 'publish.css',
           'terrain.js', 'paths.js', 'icons.js', 'paths.css', 'takeover.css', 'github.css', 'maintainer.css',
           'github.js', 'improvements.js', 'maintainer.js', 'takeover.js', 'roles.mjs',

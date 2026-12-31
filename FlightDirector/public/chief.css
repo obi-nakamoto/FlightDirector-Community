@@ -1,0 +1,74 @@
+.chief-room {max-width:810px;display:flex;flex-direction:column;min-height:calc(100dvh - 134px);margin-inline:auto}
+.chief-head,.chief-head>div,.chief-room .author,.chief-foot,.upcoming,.now-title,.chief-progress{display:flex;align-items:center;gap:12px}
+.chief-head,.chief-foot,.now-title{justify-content:space-between}
+.chief-head{border-bottom:1px solid var(--line,#2a2b30);padding-bottom:16px}
+.chief-head .who strong{font-size:20px;letter-spacing:-.6px}
+.chief-role,.chief-room .author small,.chief-foot,.chief-room summary,.chief-progress{font-size:13px;color:var(--dim)}
+.chief-room .chatbox{flex:1;padding:38px 0 24px;gap:32px;min-width:0}
+.chief-room .user{background:#26272c;color:#f1f2f3;border-radius:21px 21px 6px 21px;padding:13px 20px;max-width:78%}
+.chief-room .reply{gap:10px;min-width:0}
+.chief-room .author .who strong{font-size:15px}
+.chief-room .prose,.chief-room .composer textarea{font-size:16px;line-height:1.62}
+.chief-room .reply .prose{max-width:72ch;color:#eeeef1;margin:0 0 0 44px}
+.chief-room .reply>.link{align-self:flex-start;margin-left:44px;font-size:12px}
+.chief-room .team-now{margin:0 0 0 44px;border-left:2px solid #ffd05a88;padding:2px 0 0 18px;display:grid;gap:10px;font-size:14px;line-height:1.55;color:#c5c7ce}
+.chief-room .now-title{justify-content:start;flex-wrap:wrap;color:#f4f4f6}
+.chief-room .now-state{font-size:12px;color:var(--yellow)}
+.chief-room .team-now .cluster{gap:14px}
+.chief-room .team-now .link{padding:0;min-height:28px;color:#b3b6c0;font-size:13px}
+.chief-room .team-now .link:hover,.chief-room .team-now .link:first-child{color:var(--yellow)}
+.chief-room .sticky{padding:12px 0 8px;background:var(--bg);z-index:2}
+.chief-room .composer{padding:12px 14px;align-items:flex-end;border-radius:24px;gap:8px;background:#1b1c20;border-color:#38393e;box-shadow:0 9px 28px #0002}
+.chief-room .composer:focus-within{border-color:#a58c4e}
+.chief-room .composer textarea{padding:5px 0;min-height:42px;min-width:0}
+.chief-room .send{border-radius:50%;height:38px;width:38px}
+.chief-room .composer>.icon{margin-bottom:3px}
+.chief-foot{font-size:12px;padding:11px 8px 0;flex-wrap:wrap;gap:5px}
+.chief-progress{padding:0 10px 10px;gap:9px}
+.chief-progress i{background:var(--yellow);height:7px;width:7px;border-radius:50%}
+.waiting-list{max-height:20vh;overflow:auto;margin:0 10px}
+.upcoming{font-size:14px;padding:4px 6px;border-top:1px solid #ffffff14}
+.upcoming span{flex:1;overflow:hidden;white-space:nowrap;text-overflow:ellipsis}
+.upcoming small{color:var(--yellow)}
+@media(max-width:680px){
+.chief-room{min-height:calc(100dvh - 95px)}
+.chief-head{padding-bottom:8px}
+.chief-head .who strong{font-size:17px}
+.chief-room .chatbox{gap:22px;padding-top:22px}
+.chief-room .reply .prose,.chief-room .team-now{margin-left:0}
+.chief-room .team-now{padding-left:12px}
+.chief-room .prose{font-size:15px}
+.chief-room .composer{padding:8px}
+.chief-room .user{max-width:90%;padding:10px 15px}
+.chief-room .team-now .cluster{gap:9px}
+.chief-foot{font-size:11px}
+}
+
+dialog .work-buttons{position:sticky;bottom:0;z-index:1;background:#191a1e;border-top:1px solid #ffffff17;padding:12px 0}
+dialog:has(#ph-start){scroll-padding:70px 0 112px}
+dialog .publish label:has(>input[type=checkbox]){display:flex;align-items:flex-start;gap:9px}
+dialog .publish label>input[type=checkbox]{flex:none}
+@media(max-height:480px){dialog .work-buttons{position:static}}
+.chief-head .chat-actions{gap:6px;flex-wrap:wrap}
+.chat-actions button{font-size:13px;min-height:34px;padding:6px 9px}
+.chief-room .composer{flex-wrap:wrap}
+.chief-room .composer textarea{scrollbar-width:none}
+.chief-room .composer textarea::-webkit-scrollbar{display:none}
+.chief-tools{order:1;display:flex;align-items:center;flex:1 0 100%;gap:4px;min-width:0;border-top:1px solid #ffffff0d;padding-top:7px}
+.chief-tools .command-key{font:600 16px monospace;width:30px;min-height:30px;padding:0;color:var(--yellow)}
+.chat-routing{flex:1;min-width:0}
+.chat-routing .roster-pick{display:flex;align-items:center;gap:6px;flex-wrap:wrap;min-width:0;max-width:none;margin:0}
+.chat-routing .roster-pick select{flex:0 1 auto;width:auto;max-width:min(260px,100%);background-color:#232429;border:0;border-radius:12px}
+.chat-routing .roster-pick label{padding:4px}
+.commands{display:grid;gap:6px}
+.commands button{justify-content:flex-start;white-space:pre-wrap}
+@media(max-width:640px){
+ .chief-head{flex-wrap:wrap;gap:6px}
+ .chief-role{display:none}
+ .chief-head .chat-actions{gap:2px}
+ .chief-tools{align-items:start}
+ .chat-routing .roster-pick select{flex:1 1 125px;padding:6px;font-size:12px}
+ .chat-routing .roster-pick small{font-size:11px}
+ .chief-room .composer{border-radius:18px}
+ .chief-foot span:last-child{display:none}
+}

@@ -1,4 +1,5 @@
 import { createHash } from 'node:crypto'
+import { boundFailureState, formatFailureState } from './browsersteps.mjs'
 
 export const fingerprint = (value) =>
   createHash('sha256').update(JSON.stringify(value)).digest('hex')
@@ -54,15 +55,28 @@ export function evidenceFor(p, detail = false) {
   }
   if (detail) {
     result.results = report.results.map(
-      ({ name, screen, width, height, passed, error, observations }) => ({
+      ({
         name,
         screen,
         width,
         height,
-        passedSteps: passed,
+        passed,
         error,
-        assertions: observations,
-      }),
+        observations,
+        failureState,
+      }) => {
+        const bounded = failureState ? boundFailureState(failureState) : null
+        return {
+          name,
+          screen,
+          width,
+          height,
+          passedSteps: passed,
+          error,
+          ...(bounded ? { failureState: bounded } : {}),
+          assertions: observations,
+        }
+      },
     )
     result.stages = report.stages
   }
@@ -125,6 +139,10 @@ export function reportText(p) {
           printable(o.actual),
       )
     if (row.error) lines.push('Failure · ' + printable(row.error))
+    if (row.failureState) {
+      const bounded = boundFailureState(row.failureState)
+      if (bounded) lines.push('State · ' + printable(formatFailureState(bounded)))
+    }
     lines.push('')
   }
   return lines.join('\n')

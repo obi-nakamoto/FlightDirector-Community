@@ -6,9 +6,11 @@ Flight Director is an open-source, local-first AI development suite with model-a
 
 Instead of managing a collection of AI chats yourself, describe the outcome you want, let a team of specialized agents coordinate the work, and follow their progress through Flight Paths. Review the evidence and decide what is ready to share.
 
-## Try Flight Director Community 1.0.39
+## Try Flight Director Community 1.0.44
 
-[Download for Windows (x64)](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.39/FlightDirector-Community-1.0.39-Windows-x64-Setup.exe) | [Download for Mac (Universal)](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.39/FlightDirector-Community-1.0.39-Mac-Universal.dmg) | [SHA-256 checksums](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.39/SHA256SUMS.txt)
+[Download for Windows (x64)](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.44/FlightDirector-Community-1.0.44-Windows-x64-Setup.exe) | [Download for Mac (Universal)](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.44/FlightDirector-Community-1.0.44-Mac-Universal.dmg) | [SHA-256 checksums](https://github.com/obi-nakamoto/FlightDirector-Community/releases/download/community-v1.0.44/SHA256SUMS.txt)
+
+**Already using Community?** Keep automatic updates on and let active work finish. To get the Windows launcher fix, quit Community from the icon near the clock, then run the new installer once using the same Windows account. You can keep your projects and settings.
 
 **Windows 11** · Open the setup file and choose **Install**. Look for the publisher **Scott Faunce**. Flight Director opens in your browser and runs on your computer. Reopen it from the Start menu.
 

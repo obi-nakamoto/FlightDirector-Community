@@ -2,7 +2,7 @@ import {requestText} from './lead.mjs'
 // Local staffing only. Nothing here may start a job, enroll a provider or publish.
 import {createHash,randomUUID} from 'node:crypto'
 import {capacity,freshFor} from './resources.mjs'
-import {rolesFor} from './public/roles.mjs'
+import {rolesFor,projectRoles as roles,routeForRole} from './public/roles.mjs'
 import {analysts,staff} from './security.mjs'
 const styles={
   Chief:['ATLAS','Ask one clear question at a time. Turn the idea into a goal, explain tradeoffs and protect the user’s budget.'],
@@ -254,3 +254,91 @@ export function assignProject(e,p,preferred,agent,{chiefSuggestions=false}={}){
   }
   return team
 }
+
+export function chooseTeam(preferred = {}, strict = false) {
+    preferred??={}
+    const s = this.s
+    const load = new Map()
+    for (const p of s.projects) {
+      if (
+        p.shelved ||
+        !['Running', 'Queued', 'Ready', 'Waiting for quota'].includes(p.status)
+      )
+        continue
+      for (const [role, id] of Object.entries(p.team)) {
+        if (role === 'Deployment' && !p.deploy) continue
+        load.set(id, (load.get(id) || 0) + 2)
+      }
+    }
+    const team = {}
+    const reserved=new Set(Array.isArray(preferred.Security)?preferred.Security:analysts(preferred))
+    const ranked = (role) => {
+      const pool = s.agents.filter((a) => !reserved.has(a.id)&&rolesFor(a).includes(role))
+      if(!pool.length)throw Error('Choose separate security analysts and a '+role)
+      const match = pool.find((a) => a.id === preferred?.[role])
+      if (strict && !match) throw Error('Choose a ' + role)
+      return pool
+        .map((a) => {
+          const route = routeForRole(a, role)
+          const q = capacity(
+            s,
+            this.monitor?.data || {},
+            route.provider,
+            route.model,
+          )
+          const score =
+            (s.active.some((job) => job.agent === a.id) ? 3 : 0) +
+            (load.get(a.id) || 0) +
+            (Object.values(team).includes(a.id) ? 1 : 0) +
+            a.failures / (a.runs + 1) +
+            (100 - (q.left ?? 0)) / 100 +
+            (s.settings.enabled[route.provider] ? 0 : 100)
+          return {
+            id: a.id,
+            score,
+            preferred: a === match,
+            primary: a.role === role,
+          }
+        })
+        .sort(
+          (a, b) =>
+            Number(b.preferred) - Number(a.preferred) ||
+            a.score - b.score ||
+            Number(b.primary) - Number(a.primary),
+        )
+    }
+    for (const role of roles) {
+      if (role === 'Reviewer'||role==='Security') continue
+      const candidates = ranked(role)
+      if (role !== 'Developer') {
+        team[role] = candidates[0].id
+        continue
+      }
+      // A multi-role agent may be the only available reviewer. Reserve an
+      // independent reviewer before committing to a developer.
+      const reviewers = ranked('Reviewer')
+      if (strict && candidates[0].id === reviewers[0].id)
+        throw Error('Choose different agents for development and code review.')
+      const pairs = candidates.flatMap((dev) => {
+        const review = reviewers.find((r) => r.id !== dev.id)
+        return review
+          ? [
+              {
+                dev,
+                review,
+                matches: Number(dev.preferred) + Number(review.preferred),
+                score: dev.score + review.score,
+              },
+            ]
+          : []
+      })
+      const pair = pairs.sort(
+        (a, b) => b.matches - a.matches || a.score - b.score,
+      )[0]
+      if (!pair)
+        throw Error('Assign separate agents for development and code review.')
+      team.Developer = pair.dev.id
+      team.Reviewer = pair.review.id
+    }
+    return staff(team,preferred,this.s)
+  }

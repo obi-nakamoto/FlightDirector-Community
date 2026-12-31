@@ -1,5 +1,11 @@
 // Extract labeled evidence locally. Imports supply claims, never permissions.
 import zip from './zip.cjs'
+// Portable path parts only. Preserve the exact filename, including Mac combining marks.
+export function projectPart(n) {
+  return /^[\p{L}\p{M}\p{N}_. -]+$/u.test(n) && n.trim()===n && !n.endsWith('.') &&
+    Buffer.byteLength(n)<=255 &&
+    !/^(?:\.git|\.env.*|__proto__|constructor|prototype|con|prn|aux|nul|com\d|lpt\d) *(?:\.|$)/i.test(n.normalize('NFKC'))
+}
 const secret =
   /(?:-----BEGIN [^\n]*PRIVATE KEY|(?:\b(?:password|passphrase|passwd|token|secret|authorization|api[ _-]?key|access[ _-]?key|client[ _-]?secret|cookie|private[ _-]?key)|\b\w{1,90}_(?:TOKEN|PASSWORD|KEY|SECRET))["']?\s*(?:[:=]|\bis\b)\s*\S|\b(?:gh[pousr]_|github_pat_|sk-(?:proj-|ant-)?|xox[baprs]-|AKIA|ASIA|AIza)[\w-]{6,}|\bBearer\s+[A-Za-z0-9_.-]+|\beyJ[\w-]+\.[\w-]+\.[\w-]+|:\/\/[^/\s]+@|\b(?:raw[ _-]?(?:agent[ _-]?)?memor(?:y|ies)|private (?:chat|message|conversation)|agent memor(?:y|ies))\b|^\s*(?:user|assistant|system|developer|human|agent)\s*:)/im
 export const sensitive = (s) => secret.test(s)

@@ -377,6 +377,7 @@ async function login(k,signal,idle){
 let pending,closing=false
 export async function stopSetup(){
   closing=true
+  if(scanning){scanning.stop.abort();await scanning.done}
   if(!pending)return
   const current=pending
   current.abort()
@@ -488,4 +489,92 @@ export function claudeGuard(q,reserve,at,ttl){
   const bounds=q.limits||q.windows.map(w=>[w.used,Math.min(w.reset||Infinity,q.time+ttl)])
   for(const [used,end] of bounds)if(end>at)left=Math.min(left,100-used)
   return left<=reserve?{state:'Reserved',left,guarded:true}:{state:'Unknown'}
+}
+// The browser re-encodes each capture as a bounded JPEG. Only draft text returns.
+// Do not put the screenshot in jobs, chat history, logs or command arguments.
+const macText = String.raw`
+ObjC.import("Vision")
+ObjC.import("Foundation")
+function run(argv){
+ const task=$.VNRecognizeTextRequest.alloc.init
+ task.recognitionLevel=1
+ const reader=$.VNImageRequestHandler.alloc.initWithURLOptions($.NSURL.fileURLWithPath(argv[0]),$({}))
+ if(!reader.performRequestsError($.NSArray.arrayWithObject(task),null)) return ""
+ const rows=task.results
+ const result=[]
+ for(let i=0;i<rows.count;i++){
+   const text=rows.objectAtIndex(i).topCandidates(1)
+   if(text.count) result.push(ObjC.unwrap(text.firstObject.string))
+ }
+ return result.join("\n")
+}`
+const winText = String.raw`
+$ErrorActionPreference = 'Stop'
+[Console]::OutputEncoding = [System.Text.Encoding]::UTF8
+Add-Type -AssemblyName System.Runtime.WindowsRuntime
+$null=[Windows.Storage.StorageFile, Windows.Storage, ContentType=WindowsRuntime]
+$null=[Windows.Storage.Streams.IRandomAccessStream, Windows.Storage.Streams, ContentType=WindowsRuntime]
+$null=[Windows.Graphics.Imaging.BitmapDecoder, Windows.Graphics.Imaging, ContentType=WindowsRuntime]
+$null=[Windows.Media.Ocr.OcrEngine, Windows.Foundation, ContentType=WindowsRuntime]
+function Read-Result($task,[Type]$type) {
+ $method = [System.WindowsRuntimeSystemExtensions].GetMethods() | Where-Object { $_.Name -eq 'AsTask' -and $_.IsGenericMethod -and $_.GetParameters().Length -eq 1 -and $_.GetParameters()[0].ParameterType.Name -like 'IAsyncOperation?1' } | Select-Object -First 1
+ $method.MakeGenericMethod($type).Invoke($null,@($task)).GetAwaiter().GetResult()
+}
+$file=Read-Result ([Windows.Storage.StorageFile]::GetFileFromPathAsync($env:FD_CAPTURE)) ([Windows.Storage.StorageFile])
+$stream=Read-Result ($file.OpenAsync([Windows.Storage.FileAccessMode]::Read)) ([Windows.Storage.Streams.IRandomAccessStream])
+try{
+ $decoder=Read-Result ([Windows.Graphics.Imaging.BitmapDecoder]::CreateAsync($stream)) ([Windows.Graphics.Imaging.BitmapDecoder])
+ $image=Read-Result ($decoder.GetSoftwareBitmapAsync()) ([Windows.Graphics.Imaging.SoftwareBitmap])
+ $engine=[Windows.Media.Ocr.OcrEngine]::TryCreateFromUserProfileLanguages()
+ $result=Read-Result ($engine.RecognizeAsync($image)) ([Windows.Media.Ocr.OcrResult])
+ $result.Lines | ForEach-Object { $_.Text }
+}finally{ $stream.Dispose() }
+`
+// The browser creates a single baseline JPEG. Check the size again before native decoding.
+function screenshot(bytes){
+  let i=2
+  while(i+4<=bytes.length && bytes[i]===255){
+    const type=bytes[i+1],size=bytes.readUInt16BE(i+2)
+    if(size<2 || i+2+size>bytes.length)return false
+    if(type===192 && size>=8){
+      const h=bytes.readUInt16BE(i+5),w=bytes.readUInt16BE(i+7)
+      return w>0 && w<=2200 && h>0 && h<=2200
+    }
+    if(type!==219 && type!==196 && type!==254 && (type<224 || type>239))return false
+    i+=2+size
+  }
+  return false
+}
+let scanning=false
+export async function screenText(content){
+  if(closing)throw Error('Flight Director is closing.')
+  if(scanning)throw Error('Finish reading the first screenshot before adding another.')
+  if(!['darwin','win32'].includes(process.platform))throw Error('Copy the text from the screenshot and paste it into your draft.')
+  if(typeof content!=='string'||content.length>5500000||!content.startsWith('/9j/'))throw Error('Choose a smaller screenshot.')
+  const bytes=Buffer.from(content,'base64')
+  if(!screenshot(bytes))throw Error('Choose a smaller screenshot.')
+  const folder=fs.mkdtempSync(path.join(os.tmpdir(),'fd-capture-')),file=path.join(folder,'image.jpg')
+  const stop=new AbortController()
+  let finish
+  scanning={stop,done:new Promise(resolve=>{finish=resolve})}
+  function cleanup(){
+    try{fs.rmSync(folder,{force:true,recursive:true,maxRetries:3,retryDelay:75});return true}catch{return false}
+  }
+  process.once('exit',cleanup)
+  try{
+    fs.writeFileSync(file,bytes,{flag:'wx',mode:0o600})
+    const mac=process.platform==='darwin'
+    const program=mac?'/usr/bin/osascript':path.join(process.env.SystemRoot,'System32','WindowsPowerShell','v1.0','powershell.exe')
+    const args=mac?['-l','JavaScript','-e',macText,file]:['-NoProfile','-NonInteractive','-Command',winText]
+    const {stdout}=await exec(program,args,{signal:stop.signal,timeout:20000,maxBuffer:150000,windowsHide:true,env:{...Object.fromEntries(Object.entries(process.env).filter(([k])=>/^(SystemRoot|windir|TEMP|TMP|TMPDIR|HOME|USERPROFILE|LOCALAPPDATA|APPDATA|LANG|ProgramFiles)$/i.test(k))),FD_CAPTURE:file}})
+    return stdout.trim()
+  }catch{
+    throw Error('Text recognition is unavailable. Copy text from the screenshot and paste it into your message.')
+   }finally{
+    const removed=cleanup()
+    process.off('exit',cleanup)
+    scanning=false
+    finish()
+    if(!removed)throw Error('Could not remove a temporary screenshot. Check your computer’s temporary files before trying again.')
+  }
 }

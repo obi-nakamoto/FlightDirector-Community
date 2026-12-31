@@ -6,7 +6,7 @@ import path from 'node:path'
 import { homedir } from 'node:os'
 import { execFile } from 'node:child_process'
 import { promisify } from 'node:util'
-import { sensitive, cleanLine } from './brief.mjs'
+import { projectPart, sensitive, cleanLine } from './brief.mjs'
 
 const exec = promisify(execFile)
 export const hash = (value) => createHash('sha256').update(value).digest('hex')
@@ -151,9 +151,10 @@ async function history(root) {
             GIT_NO_LAZY_FETCH: '1',
             GIT_ALLOW_PROTOCOL: '',
             GIT_NO_REPLACE_OBJECTS: '1',
-            GIT_CONFIG_NOSYSTEM: '1',
-            GIT_CONFIG_GLOBAL:
-              process.platform === 'win32' ? 'NUL' : '/dev/null',
+            ...(args[0]==='config'?{}:{
+              GIT_CONFIG_NOSYSTEM: '1',
+              GIT_CONFIG_GLOBAL: process.platform === 'win32' ? 'NUL' : '/dev/null',
+            }),
           },
         },
       )
@@ -235,6 +236,20 @@ async function history(root) {
           .split('\0')
           .filter(Boolean)
       : [...tracked.keys()]
+    // Ask only for settings and attributes. Never run git status, a clean filter or a hook.
+    const auto = /^(true|input)$/i.test((await git('config','--type=bool-or-str','--get','core.autocrlf').catch(()=>'')).trim())
+    async function checkLines(names) {
+      const allowed=new Set()
+      for(let i=0;i<names.length;i+=32){
+        const attrs=(await git('check-attr','-z','text','eol','filter','working-tree-encoding','--',...names.slice(i,i+32)).catch(()=>'')).split('\0')
+        for(let j=0;j+11<attrs.length;j+=12){
+          const text=attrs[j+2],eol=attrs[j+5]
+          if(attrs[j+8]!=='unspecified'||attrs[j+11]!=='unspecified')continue
+          if(text==='set'||text==='auto'||(text==='unspecified'&&(auto||eol==='lf'||eol==='crlf')))allowed.add(attrs[j])
+        }
+      }
+      return allowed
+    }
     const trees = (
       await git('worktree', 'list', '--porcelain', '-z').catch(() => '')
     )
@@ -250,7 +265,7 @@ async function history(root) {
       .filter(
         (t) =>
           t.folder &&
-          t.folder !== root &&
+          path.relative(root,t.folder) !== '' &&
           t.id &&
           t.branch &&
           !badPath.test(t.folder),
@@ -270,7 +285,7 @@ async function history(root) {
           ).trim()
         : ''
     return {
-      lastEdit,
+      checkLines, lastEdit,
       deleted,
       head,
       branch: cleanLine(branch) || 'Detached HEAD',
@@ -300,7 +315,7 @@ export async function inventory(folder, selected = []) {
   const root = await directory(folder),
     identity = await fs.lstat(root)
   const git = await history(root)
-  const warnings = [],
+  const endings=[],warnings = [],
     stackNames = new Set(),
     commands = new Set(),
     documents = [],
@@ -328,6 +343,7 @@ export async function inventory(folder, selected = []) {
     visits = 0,
     limited = false,
     tests = 0,
+    omitted = 0,
     privateCount = 0
   const wanted = new Set(selected)
   const directories = new Set()
@@ -363,9 +379,17 @@ export async function inventory(folder, selected = []) {
         limited = true
         return
       }
-      const name = e.name,
-        f = relative + name,
-        abs = path.join(base, name)
+      const name = e.name, abs = path.join(base, name)
+      let f = relative + name
+      if(git && process.platform==='darwin' && !e.isSymbolicLink()){
+        const index=e.isDirectory()?directories:git.names
+        const nfc=relative+name.normalize('NFC')
+        if(!index.has(f) && nfc!==f && index.has(nfc)){
+          // Use Git's spelling only if the two names locate the same entry.
+          const disk=await stat(abs), indexed=await stat(path.join(base,name.normalize('NFC')))
+          if(disk && indexed && disk.ino && disk.dev===indexed.dev && disk.ino===indexed.ino && !indexed.isSymbolicLink())f=nfc
+        }
+      }
       if (
         skip.test(name) ||
         excluded.test(name) ||
@@ -436,13 +460,11 @@ export async function inventory(folder, selected = []) {
       digest.update(hash(bytes))
       if (git) {
         const oid = git.tracked.get(f)
-        const dirty =
-          !oid ||
-          createHash(oid.length === 64 ? 'sha256' : 'sha1')
-            .update('blob ' + bytes.length + '\0')
-            .update(bytes)
-            .digest('hex') !== oid
-        if (dirty) changes.push([f, oid ? 'Modified' : 'Untracked'])
+        const matches=b=>createHash(oid.length===64?'sha256':'sha1').update('blob '+b.length+'\0').update(b).digest('hex')===oid
+        if (!oid || !matches(bytes)){
+          changes.push([f,oid?'Modified':'Untracked'])
+          if(oid && !bytes.includes(0) && bytes.includes('\r\n') && !/\r(?!\n)/.test(bytes.toString('latin1')) && matches(Buffer.from(bytes.toString('latin1').replace(/\r\n/g,'\n'),'latin1')))endings.push(f)
+        }
       }
       if (bytes.includes(0)) continue
       const content = bytes.toString('utf8')
@@ -467,20 +489,8 @@ export async function inventory(folder, selected = []) {
         privateCount++
         continue
       }
-      if (
-        !note &&
-        f.length <= 200 &&
-        f
-          .split('/')
-          .every(
-            (n) =>
-              /^[a-zA-Z0-9_.-]+$/.test(n) &&
-              !n.endsWith('.') &&
-              !/^(?:__proto__|prototype|constructor|prn|nul|aux|con|com\d|lpt\d)(?:\.|$)/i.test(
-                n,
-              ),
-          )
-      ) {
+      if (!note && (f.length>200 || !f.split('/').every(projectPart))) {omitted++;continue}
+      if (!note) {
         available.push({ name: f, size: info.size })
         if (wanted.has(f)) sources.set(f, content)
       }
@@ -488,6 +498,10 @@ export async function inventory(folder, selected = []) {
   }
   await walk(root)
   if (git) {
+    if(endings.length){
+      const clean=await git.checkLines(endings)
+      for(let i=changes.length-1;i>=0;i--)if(clean.has(changes[i][0]))changes.splice(i,1)
+    }
     for (const n of git.deleted)
       if (!n.split('/').some((k) => skip.test(k) || excluded.test(k)))
         changes.push([n, 'Deleted'])
@@ -524,6 +538,7 @@ export async function inventory(folder, selected = []) {
     warnings.push(
       'Other checkouts exist. Confirm the intended branch before relying on this history.',
     )
+  if(omitted)warnings.push(omitted+" file(s) left out because their names are too long or contain unsupported characters. Rename them and try again.")
   if (privateCount)
     warnings.push('Potentially sensitive files excluded from the copy list.')
   if (handoff)

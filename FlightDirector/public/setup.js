@@ -450,7 +450,7 @@ function walkthrough(s,{title,btn,esc,stamp}){
       `<p>${missing.length?'This Mac needs '+esc(missing.join(' and '))+'. ':''}${f.tools.mac?'Check the installation again. If the setup command is still missing, open the official guide or ask the person who manages this Mac to check the required tools.':'Open the official instructions for this computer and follow the installation step.'}</p>${link}${button('scan','Check installation')}`)
   }
   if(f.step==='connect')return frame(2,'Sign in to '+k,
-    `<p>We found ${name}. If you’re already signed in, keep your account and go straight to the plan check.</p>
+    `<p>We found ${name}. ${k==='Claude'?'Signing in to the Claude website alone does not connect Claude Code. ':''}If the tool is already signed in, choose Check my plan below.</p>
     <p>Otherwise, open ${f.tools.mac?'Terminal with ⌘ Space':'your terminal'}, paste this command and press Return. Follow ${k}’s sign-in steps.</p>
     ${fields}<small>Closed sign-in? Run the same command again. Only enter your password with ${k}. ${link}</small>
     ${button('usage','I’m signed in · Check my plan')}<small>This asks ${k} for usage. It sends no project files.</small>`)
@@ -533,5 +533,18 @@ export async function changeProvider(s,k,enable,post){
   if(!Object.hasOwn(guides,k))return
   const text=enable?'Allow '+k+' to receive future project work using your existing sign-in?':
     'Pause '+k+' for project work here? A call already sent may finish. New work can use other allowed services or wait. This keeps your sign-in, agent choices and memories. You can still request a connection test.'
-  if(confirm(text))await post('providerAccess',{provider:k,enable})
+  const dlg=document.createElement('dialog')
+  dlg.setAttribute('aria-labelledby','provider-title')
+  dlg.innerHTML='<div class="pad stack"><h2 id="provider-title"></h2><p></p><div class="cluster"><button type="button" autofocus>Cancel</button><button class="primary" type="button"></button></div></div>'
+  const label=(enable?'Reconnect ':'Pause ')+k
+  dlg.querySelector('h2').textContent=label+'?'
+  dlg.querySelector('p').textContent=text
+  const [cancel,ok]=dlg.querySelectorAll('button')
+  ok.textContent=label
+  cancel.onclick=()=>dlg.close()
+  ok.onclick=()=>dlg.close('allow')
+  document.body.append(dlg)
+  const closed=new Promise(resolve=>dlg.onclose=()=>resolve(dlg.returnValue))
+  try{dlg.showModal();if(await closed==='allow')await post('providerAccess',{provider:k,enable})}
+  finally{dlg.remove()}
 }

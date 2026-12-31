@@ -41,7 +41,8 @@ export function providerRoom(s, data, provider, model = '') {
 export function busyReason(s, job, agent) {
   if (s.active.some((j) => j.kind === 'benchmark'))
     return 'Finishing idle benchmark'
-  if (job.project && s.active.some((j) => j.project === job.project))
+  if (job.project && s.active.some((j) => j.project === job.project &&
+    !(job.kind==='develop'&&j.kind==='develop'&&job.group&&job.group===j.group)))
     return 'Previous project step is finishing'
   if (s.active.some((j) => j.agent === agent.id)) return agent.name + ' is busy'
   if (s.active.length >= s.settings.parallelism)

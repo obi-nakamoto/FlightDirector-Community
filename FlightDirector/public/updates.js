@@ -14,7 +14,7 @@ export function updatesPanel(s, { card, btn, esc, I, stamp }) {
   const next = wait
     ? 'Postponed until ' + stamp(d.postponed)
     : automaticRestart
-      ? 'FD will restart after one idle minute'
+      ? d.idleMessage || 'FD will restart after one idle minute'
       : d.automatic || d.install
         ? 'Installs on the next idle launch'
         : 'Ready to schedule'
@@ -41,7 +41,7 @@ export function updatesPanel(s, { card, btn, esc, I, stamp }) {
           ? '<p>Updates install the next time you open FD with no active or queued work.</p>'
           : '<p>Schedule a verified update to install on the next idle launch.</p>'
     }
-    <p class="small">FD backs up your workspace before each update. Changes to the Mac launcher or bundled runtime require a new installer.</p>
+    <p class="small">FD backs up your workspace before each update. Changes to the desktop launcher or bundled runtime require a new installer.</p>
     ${d.backup ? `<small class="break">Latest recovery copy · ${esc(d.backup)}</small>` : ''}
     <div class="cluster">${btn('checkUpdate', d.checking || git?.checking ? 'Checking…' : 'Check for updates', 'RefreshCw')}${btn('updatePrefs', 'Update preferences', 'Settings')}${typeof d.idleRestart === 'boolean' ? btn(d.automatic ? 'disableUpdates' : 'enableUpdates', d.automatic ? 'Turn off automatic updates' : 'Turn on automatic updates') : ''}</div>
   </div>`,

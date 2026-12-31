@@ -17,6 +17,7 @@ import { spawn } from 'node:child_process'
 import { randomBytes } from 'node:crypto'
 import { setTimeout as wait } from 'node:timers/promises'
 import http from 'node:http'
+import {projectPart} from './brief.mjs'
 
 export class PreviewUnavailable extends Error {}
 export const serverEntry = '/'
@@ -85,7 +86,7 @@ function safePath(name) {
       .split('/')
       .every(
         (s) =>
-          /^[a-z0-9_.-]+$/i.test(s) &&
+          projectPart(s) &&
           !s.endsWith('.') &&
           !/^(node_modules|\.npmrc|\.env.*|\.git|con|prn|aux|nul|com\d|lpt\d)(\.|$)/i.test(
             s,

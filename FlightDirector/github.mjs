@@ -1,3 +1,4 @@
+import {prepare as prepareGoal,chiefNote} from './lead.mjs'
 import {gameHelper,checkServer,gameConnection} from './publish.mjs'
 export {gameHelper}
 // Construct all GitHub requests here.
@@ -738,6 +739,7 @@ export function github(engine, save, api = request, adapter = {build:buildGame,i
         time: Date.now(),
       }
       ;(p.pullRequests ??= []).push(result)
+      chiefNote(p,'GitHub confirmed proposal #'+pr.number+'. The owner can review it there. Nothing was deployed.')
       delete p.pendingGithub
       if (view.draft || (p.github && p.delivery)) {
         p.delivery = { state: 'sent', number: pr.number }
@@ -1184,6 +1186,12 @@ export function github(engine, save, api = request, adapter = {build:buildGame,i
   }
 
   async function action(b) {
+    if(b.op==='follow'){
+      if(writing||!b.project)fail('Finish the current operation first.')
+      writing=b.project
+      try{return await prepareGoal(engine,b,{state,save,snapshot,inventory,apply,sourceIndex,hash,fdRepo,grants})}
+      finally{writing=false}
+    }
     if (['checkout','expand'].includes(b.op)) return expand(b)
     if (['advance','buildGame','planGame','installGame'].includes(b.op))
       return releaseAction(b)

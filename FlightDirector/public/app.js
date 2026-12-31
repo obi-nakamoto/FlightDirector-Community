@@ -1,7 +1,8 @@
+import {chiefControls} from './project.js'
 import {previewProfiles,teamPanel,teamDialog,draftControl} from './staffing.js'
 import {providerUsage,changeProvider,providerSetup,providerHint,probeProvider,allowances,onboard,leaveSetup} from './setup.js'
 import {modelPanel} from './scouts.js'
-import {deliveryNote,projectDirectory,guardShelf,keepDirectoryFocus,requestNotice,userMessage,viewProject,securityChoices,work,latest,hasDraft} from './project.js'
+import {chiefRoom,chiefText,draftChecks,withUpdates,chiefUpdates,deliveryNote,projectDirectory,guardShelf,keepDirectoryFocus,requestNotice,userMessage,viewProject,securityChoices,work,latest,hasDraft} from './project.js'
 import {sharedLessons,improveView,memoryView,memoryTab,memoryDialog,lessonFile} from './help.js'
 import {
   alertsPanel,
@@ -41,6 +42,7 @@ let s,
   pid = '',
   filter = false,
   chatDraft = '',
+  sendingChat = false,
   toastTimer,
   seen = +localStorage.fdSeen || 0
 const $ = (q) => document.querySelector(q)
@@ -224,7 +226,7 @@ const tabs = {
 function shell() {
   const nav = (name, items) =>
     `<nav>${name ? `<div class="label">${name}</div>` : ''}${items.map((k) => `<button class="nav ${tab === k ? 'active' : ''}" data-go="tab" data-val="${k}">${I(tabs[k], 18)}${k}${k === 'Projects' ? `<span class="count">${s.projects.length}</span>` : k === 'Settings' && s.version ? `<span class="count" title="Running Flight Director version">v${esc(s.version)}</span>` : ''}</button>`).join('')}</nav>`
-  $('aside').innerHTML =
+  $('body > aside').innerHTML =
     `<a class="brand" href="#Overview"><img src="mark.svg" alt=""><strong>Flight<b>/</b><em>Director</em></strong></a>${nav('Workspace', Object.keys(tabs).slice(0, 6))}${nav('Intelligence', ['Dream Lab', 'Memory', 'Learning', 'Self-Improvement', 'Usage'])}<footer>${nav('', [...(s.github?.account.id === 990000000000001 ? ['Maintainer'] : []), 'Providers', 'Settings', 'About'])}<div class="profile"><div class="avatar">${esc(s.settings.name.slice(0, 2).toUpperCase())}</div><div class="grow"><strong>${esc(s.settings.name)}</strong><small>Local workspace</small></div>${icon('settings', 'ChevronsUpDown', 'Workspace settings')}</div></footer>`
   $('header').innerHTML =
     `<div class="row">${icon('menu', 'PanelLeft', 'Toggle sidebar')}<div class="divider"></div><h2>${tab === 'About' ? 'About Flight Director' : tab}${info(tab)}</h2></div><div class="row"><small class="dotline"><span class="dot green"></span><span id="online">System online</span></small><div class="divider desktop"></div><small id="clock" class="desktop"></small><div class="divider"></div>${icon('alerts', 'Bell', 'Notifications', s.activity.some((x) => x.alert && x.time > seen) ? 'alert' : '')}</div>`
@@ -488,6 +490,7 @@ document.addEventListener('change', async (e) => {
   const picker = e.target.closest('[data-pick]')
   if (!picker) return
   const a = ag(picker.dataset.pick)
+  if(picker.closest('.composer')&&desk.locked()){render();return toast('Wait for the current reply before changing models.')}
   const role = picker.dataset.roleModel
   const choice = picker.querySelector('select').value
   const [provider, model] =
@@ -584,8 +587,10 @@ function feed(entries) {
         .join('')}</div>`
     : empty('Bell', 'All caught up', 'Warnings and approvals will appear here.')
 }
+const desk=chiefControls({state:()=>s,esc,btn,modal,icon,I,post,go,toast,rosterPicker,modelCaption,render,
+  draft:()=>chatDraft,edit:value=>{chatDraft=value;render();$('.composer textarea')?.focus()}})
 function composer() {
-  return `<form class="composer" data-form="chat">${icon('attach', 'Paperclip', 'Attach a text file')}<textarea aria-label="Message chief" name="message" required rows="1" placeholder="Message ${esc(chief().name)}${innerWidth < 680 ? '…' : ' or tell me what you want to build…'}">${esc(chatDraft)}</textarea><button aria-label="Send message" class="primary send">${I('ArrowUp', 20)}</button></form>`
+  return `<form class="composer" data-form="chat">${tab==='Chief chat'?desk.controls():''}${icon('attach', 'Paperclip', 'Attach a text file')}<textarea aria-label="Message chief" name="message" required rows="1" placeholder="Message ${esc(chief().name)}${innerWidth < 680 ? '…' : ' or tell me what you want to build…'}">\n${esc(chatDraft)}</textarea><button aria-label="Send message" class="primary send">${I('ArrowUp', 20)}</button></form>`
 }
 function overview() {
   const { rows, online } = scoutSnapshot(s)
@@ -629,13 +634,7 @@ function chatProject(m) {
     m.revision ? s.chat.indexOf(m) : m.project,
   )
 }
-function chat() {
-  const parked = s.queue.some((j) => j.kind === 'chat' && j.waiting)
-  const pending = [...(s.active || [s.running]), ...s.queue].some(
-    (j) => j?.kind === 'chat',
-  )
-  return `<div class="chat">${title(chief().name, 'Chief of staff · ' + esc(s.agentRoutes?.[chief().id]?.provider || 'Route unavailable'), btn('agent', 'Profile', 'Settings', 'secondary', chief().id))}<div class="chatbox">${s.chat.map((m) => (m.by === 'user' ? `<div class="user prose">${userMessage(m.message,esc)}</div>` : `<div class="stack">${who(chief())}<p class="prose">${esc(m.message)}</p>${m.modelScout ? (m.offer&&s.modelOffers?.some(x=>x.id===m.offer)?btn('modelOffer','Compare results','ArrowRight','primary',m.offer):btn('tab','Open Model Scout','ArrowRight','link','Scouts')):''}${m.retryReading&&m.retryReading===s.retryReading&&!pending?btn('retryReading','Resume request','ArrowRight','primary',m.retryReading):''}${draftControl(m,btn)}${feedback(m.call)}${dreamChat(m)}${maintainer.button(m, s)}${m.review ? reviewLink(m.review, m.review.kind === 'issues' ? 'Review issue' : 'Review pull request') : ''}${m.project ? chatProject(m) : ''}</div>`)).join('') || empty('MessagesSquare', 'What should we build?', 'Describe your project. I’ll draft a brief and choose a team. You can review it before starting work.')}${parked ? '<div class="notice">Your request is saved. It will resume when quota returns. ' + btn('cancelWait', 'Cancel request', 'X', 'link') + '</div>' : pending ? '<p class="yellow">Waiting for ' + esc(chief().name) + '…</p>' : ''}</div><div class="sticky">${composer()}<p class="small spaced">Type /usage for a local quota report. The selected model receives this conversation and relevant context.</p></div></div>`
-}
+function chat(){return chiefRoom(s,{project,ag,esc,btn,chief,who,stamp,feedback,dreamChat,draftControl,maintainer,reviewLink,chatProject,composer,empty})}
 const newProject = () => btn('new', 'New project', 'Plus', 'primary')
 function projects() {
   if (pid && project(pid)) return detail(project(pid))
@@ -651,186 +650,6 @@ function projects() {
     projectDirectory(s,filter,{ag,esc,I,btn,pill,stamp,card,empty,chief})
   )
 }
-function browserRows(report) {
-  return (
-    (report.stages?.length
-      ? '<div class="preview-stages">' +
-        report.stages
-          .map((stage) => '<span>' + I('Check', 14) + esc(stage) + '</span>')
-          .join('') +
-        '</div>'
-      : '') +
-    (report.services?.length > 1
-      ? '<div class="service-list">' +
-        [...report.services]
-          .sort((a, b) => a.prefix.length - b.prefix.length)
-          .map(
-            (svc) =>
-              '<div><strong class="break">' +
-              esc(svc.name) +
-              '</strong><span>' +
-              esc(
-                { static: 'Static UI', node: 'Node.js', python: 'Python' }[
-                  svc.kind
-                ],
-              ) +
-              '</span><code class="break">' +
-              esc(svc.prefix) +
-              '</code></div>',
-          )
-          .join('') +
-        '</div>'
-      : '') +
-    '<div class="browser-rows">' +
-    report.results
-      .map(
-        (row) => `<div class="browser-case">
-    <div class="between cluster"><strong class="break">${esc(row.name)}</strong>${pill(row.error ? 'Failed' : 'Passed')}</div>
-    <small>${esc(row.screen)}${row.width ? ' · ' + row.width + 'px' : ''}${row.passed ? ' · ' + row.passed + ' steps passed' : ''}</small>
-    ${row.error ? '<p class="red small break">' + esc(row.error) + '</p>' : ''}
-    ${row.observations?.length ? '<details><summary>Observed results</summary>' + row.observations.map((o) => '<p class="small break">Step ' + esc(o.step) + ' · ' + esc(o.action) + ' ' + esc(o.selector) + ' · Expected ' + esc(o.expected) + ' · Observed ' + esc(o.actual) + '</p>').join('') + '</details>' : ''}
-  </div>`,
-      )
-      .join('') +
-    '</div>'
-  )
-}
-function browserPanel(p) {
-  if (p.self) return ''
-  const running = p.previewPhase
-  const phase =
-    running === 'Browser tests' ? 'Testing desktop and mobile layouts' : running
-  const off = p.browserMode === 'off'
-  const history = p.steps.filter((x) => x.cycle === p.cycle && x.browser)
-  if (p.pendingBrowser) history.push(p.pendingBrowser)
-  const latest = history.at(-1)
-  const mode = off
-    ? 'Off'
-    : p.browserMode === 'required'
-      ? 'Required'
-      : 'Automatic'
-  if (!latest || p.status === 'Ready' || off) {
-    const note = off
-      ? 'Browser testing is off for this project.'
-      : running
-        ? esc(phase) + '…'
-        : p.managedPreview
-          ? 'FD will prepare the app, start its services and create fresh test data for each browser scenario.'
-          : p.browserMode === 'required'
-            ? 'The reviewer must test a working web app before this project can pass.'
-            : 'The reviewer tests web apps at desktop and mobile widths. Atlas sends failures back for repair.'
-    return card(
-      'Browser tests',
-      '<p class="small">' + note + '</p>',
-      running ? pill('Running') : '<small>' + mode + '</small>',
-    )
-  }
-  const report = latest.browser
-  const repaired = report.pass && history.some((x) => !x.browser.pass)
-  const tests = p.browserPlan?.tests || []
-  const description = p.pendingBrowser
-    ? 'Browser checks passed · awaiting review'
-    : running
-      ? phase + '…'
-      : repaired
-        ? 'Passed after repair'
-        : report.pass
-          ? 'Browser checks passed'
-          : p.next === 'develop' && p.status !== 'Blocked'
-            ? 'Sent to ' + ag(p.team.Developer).name + ' for repair'
-            : 'Browser checks failed'
-  const total = report.results.length
-  const passed = report.results.filter((x) => !x.error).length
-  return card(
-    'Browser tests',
-    `<div class="browser-review">
-    <div class="between cluster"><strong>${esc(description)}</strong><small>${passed} of ${total} passed</small></div>
-    <p class="small break">${esc(latest.name)} · ${report.services?.length > 1 ? 'Local services' : report.entry === '/' ? 'Local server' : esc(report.entry)} · ${stamp(latest.time)}</p>
-    ${p.browserReport ? '<p class="small break">' + esc(report.browser || 'FD') + ' · ' + esc(p.browserReport) + ' in Files</p>' : ''}
-    ${browserRows(report)}
-    ${tests.length ? '<details><summary>Test steps and expected results</summary>' + tests.map((t) => '<p class="small spaced break">' + esc(t.name) + '</p><ol class="small">' + t.steps.map((x) => '<li class="break">' + esc([x.action, x.selector, x.value].filter((v) => v !== undefined).join(' ')) + '</li>').join('') + '</ol>').join('') + '</details>' : ''}
-    ${
-      history.length > 1
-        ? '<details><summary>Previous runs · ' +
-          (history.length - 1) +
-          '</summary>' +
-          history
-            .slice(0, -1)
-            .reverse()
-            .map(
-              (x) =>
-                '<p class="small spaced">' +
-                stamp(x.time) +
-                '</p>' +
-                browserRows(x.browser),
-            )
-            .join('') +
-          '</details>'
-        : ''
-    }
-  </div>`,
-    pill(running ? 'Running' : report.pass ? 'Passed' : 'Failed'),
-  )
-}
-
-function acceptancePanel(p) {
-  const steps = p.steps.filter((x) => x.cycle === p.cycle)
-  const check = steps.findLast((x) => x.kind === 'check')
-  const lead = steps.findLast((x) => x.kind === 'signoff')
-  const signed = !!p.checked && lead?.signed === p.checked
-  const names = {
-    lead: 'Plan',
-    research: 'Research',
-    develop: p.auditOnly ? 'Source audit' : 'Development',
-    check: 'Independent review',
-    signoff: 'Lead verification',
-    release: 'Release review',
-  }
-  const saved = p.regressions || []
-  const plan = p.acceptance
-  const legacy =
-    p.cycle && !plan && ['Complete', 'Released', 'Approval'].includes(p.status)
-  const tasks = (p.assignments || [])
-    .map((t) => {
-      const assigned = ag(t.owner)
-      const step = steps.findLast((x) => x.kind === t.kind)
-      const current = p.next === t.kind
-      const done = t.kind === 'signoff' ? signed : t.done && !!plan
-      const status = current
-        ? p.status
-        : done
-          ? 'Complete'
-          : step?.pass === false
-            ? 'Failed'
-            : 'Pending'
-      return `<div class="between cluster"><div class="break"><strong>${esc(names[t.kind])}</strong><br><small class="break">${esc(assigned.name)}${t.call && (t.model || t.provider) ? ' · ' + esc(t.model || t.provider) : ''}</small></div>${pill(status)}</div>`
-    })
-    .join('')
-  const criteria = plan?.criteria || []
-  const checklist = criteria
-    .map((c) => {
-      const proof = check?.coverage?.find((x) => x.id === c.id)
-      const verified = signed && lead.verification.find((x) => x.id === c.id)
-      return `<details><summary class="break">${esc(c.id)} · ${esc(c.requirement)}</summary>
- <p class="spaced small break">Method · ${esc(c.method)}</p>
- <p class="spaced small break">Reviewer · ${esc(proof?.evidence || 'Pending')}</p>
- ${proof?.tests.length ? '<p class="small break">Tests · ' + esc(proof.tests.join(' · ')) + '</p>' : ''}
- <p class="spaced small break">Lead · ${esc(verified?.evidence || 'Pending')}</p></details>`
-    })
-    .join('')
-  return card(
-    'Acceptance',
-    `<div class="stack">
- ${p.auditOnly ? '<p class="small">Verification only · Files locked · Deployment off</p>' : ''}
- ${legacy ? '<p>Historical cycle · No lead sign-off recorded.</p>' : tasks}
- ${signed ? '<p class="small break">Signed by ' + esc(lead.name) + ' · ' + stamp(lead.time) + '</p>' : ''}
- ${criteria.length ? '<details><summary>Criteria · ' + (signed ? criteria.length : 0) + ' of ' + criteria.length + ' verified by lead</summary><div class="stack spaced">' + checklist + '</div></details>' : ''}
- ${saved.length ? '<details><summary>Saved tests · ' + saved.length + '</summary><p class="small spaced">' + (p.browserMode === 'off' ? 'Browser testing is off. Saved tests are retained.' : 'Each scenario runs on desktop and mobile.') + '</p>' + saved.map((r) => '<p class="small break spaced">Cycle ' + r.cycle + ' · ' + esc(r.test.name) + '</p>').join('') + '</details>' : ''}
- </div>`,
-    p.cycle ? '<small>Cycle ' + p.cycle + '</small>' : '',
-  )
-}
-
 function deletionBusy(p) {
   return (
     ['Running', 'Queued', 'Waiting for quota'].includes(p.status) ||
@@ -892,7 +711,7 @@ function confirmDeleteProject(p) {
   })
   input.focus()
 }
-function detail(p){return viewProject(p,{s,btn,esc,I,pill,deleteButton,improvementCard,card,reviewLink,githubCard,stamp,ag,chief,projectIdeas,browserPanel,feedback,browserRows,acceptancePanel,who,roleName})}
+function detail(p){return viewProject(p,{s,btn,esc,I,pill,deleteButton,improvementCard,card,reviewLink,githubCard,stamp,ag,chief,projectIdeas,feedback,who,roleName})}
 function projectForm(p, revision, saved) {
   return modal(
     p ? 'Brief & team' : 'New project',
@@ -938,7 +757,7 @@ function projectForm(p, revision, saved) {
               },
               { id: 'off', name: 'No, skip the built-in browser test' },
             ],
-            p?.browserMode || 'auto',
+            p?.writing?.mode || p?.browserMode || 'auto',
           ) +
           '<p class="small">Tests can download software and run your project on this computer. FD removes temporary test data afterward.</p>') +
       (p?.self
@@ -2117,7 +1936,10 @@ function render() {
     helpFocus &&
     [...document.querySelectorAll('[data-help]')].indexOf(helpFocus)
   const focused = $('.composer textarea') === document.activeElement
-  const caret = focused ? document.activeElement.selectionStart : 0
+  const before=focused?document.activeElement:null
+  const caret=before?.selectionStart,anchor=before?.selectionEnd,scroll=before?.scrollTop,direction=before?.selectionDirection
+  const wasChat=!!document.querySelector(".chief-room")
+  const atBottom=document.documentElement.scrollHeight-innerHeight-scrollY<85
   shell()
   const views = {
     Overview: overview,
@@ -2165,6 +1987,7 @@ function render() {
       card('Event log', feed(s.activity), '', ''),
   }
   $('#page').innerHTML =
+    chiefUpdates(s,tab,pid,{btn,esc,stamp})+
     (Object.entries(s.quotas).some(
       ([k, q]) => s.settings.enabled[k] && q.state === 'Reserved',
     )
@@ -2202,10 +2025,11 @@ function render() {
     resizeInput(input)
     if (focused) {
       input.focus({ preventScroll: true })
-      input.setSelectionRange(caret, caret)
+      input.setSelectionRange(caret,anchor,direction)
+      input.scrollTop=scroll
     }
   }
-  if (tab === 'Chief chat' && !focused)
+  if (tab === 'Chief chat' && (atBottom||!wasChat))
     window.scrollTo(0, document.body.scrollHeight)
   tour?.position()
 }
@@ -2253,7 +2077,7 @@ let inputUntil = 0,
   loadedVersion
 function editing() {
   return !!(
-    chatDraft || hasDraft() ||
+    chatDraft || desk.busy() || hasDraft() ||
     $('dialog[open]') ||
     $('[data-sending="1"]') ||
     performance.now() < inputUntil
@@ -2328,6 +2152,7 @@ async function sync() {
       JSON.stringify(data.resources.catalog)
     notifyScout(data, s, toast)
     if (data.github?.account.id !== s?.github?.account.id) maintainer.clear()
+    desk.beforeRefresh()
     s = data
     if (changed) updateModelPicker(true)
     render()
@@ -2361,6 +2186,10 @@ async function post(action, data = {}) {
     s.resources.catalog = r.result
     updateModelPicker(true)
     return
+  }
+  if(action==='chat'){
+    await sync().catch(()=>toast('Saved. Reconnecting…'))
+    return r.result
   }
   if (action === 'probe') {
     if (!response.ok || !r.result) throw Error('Test request was not confirmed.')
@@ -2407,6 +2236,7 @@ document.addEventListener('input', (e) => {
       row.hidden=!row.firstElementChild.textContent.toLowerCase().includes(e.target.value.toLowerCase())
   if (e.target.matches('.composer textarea')) {
     chatDraft = e.target.value
+    desk.track()
     resizeInput(e.target)
   }
 })
@@ -2572,12 +2402,24 @@ document.addEventListener('submit', async (e) => {
     if (action === 'chat' && !b.message.trim()) return
     if(['chat','create','update','promoteDream'].includes(action)&&(b.message??b.brief)?.length>1000000)
       throw Error('Over 1,000,000 characters. Your text is still here.')
+    if(action==='chat'){
+      if(sendingChat||desk.recover()||desk.command(b.message))return
+      sendingChat=true
+      try{
+        await post(action,{...b,sendNext:true,from:desk.draftRoom()})
+        if(chatDraft===b.message)chatDraft=''
+        else if(chatDraft.startsWith(b.message))chatDraft=chatDraft.slice(b.message.length)
+        desk.track()
+        if(tab==='Overview'||tab==='Chief chat'){
+          go('Chief chat')
+          $('.composer textarea')?.focus({preventScroll:true})
+          scrollTo(0,document.body.scrollHeight)
+        }
+      }finally{sendingChat=false}
+      return
+    }
     const r = await post(action, b)
     if(action==='staffing')toast('Team setup saved')
-    if (action === 'chat') {
-      chatDraft = ''
-      go('Chief chat')
-    }
     if (action === 'create' || action === 'improve' || action === 'update')
       go('Projects', r || val)
     if (action === 'scout') scoutGuide({ modal, esc, I }, r)
@@ -2615,7 +2457,7 @@ function pickFiles(multiple) {
         )
           await post('import', { project: pid, files })
       } else {
-        chatDraft += '\n' + files[0].path + '\n' + files[0].content
+        chatDraft += (chatDraft?'\n':'') + files[0].path + '\n' + files[0].content.replace(/\r\n?/g,'\n')
         render()
       }
     } catch (e) {
@@ -2642,6 +2484,36 @@ document.addEventListener('click', async (e) => {
     p = project(pid)
   try {
     switch (k) {
+      case 'resumeDraft':case 'newChat':case 'pastChats':case 'restoreChat':case 'chatCommands':case 'chatVoice':case 'chatHelp':case 'chatUsage':case 'chatModel':case 'chatImage':case 'chatVoiceStart':case 'chatVoiceStop':case 'chatPick':await desk.run(k,v);break
+      case 'recoverFollowUp':{
+        const item=s.heldChat?.find(j=>j.id===v)
+        if(!item)throw Error('This message is no longer waiting.')
+        if(chatDraft)throw Error('Save or clear your draft before restoring a message.')
+        chatDraft=item.message.replace(/\r\n?/g,'\n')
+        render()
+        $('.composer textarea')?.focus()
+        break
+      }
+      case 'removeFollowUp':
+        await post('chat',{removeFollowUp:v})
+        break
+      case 'askTeamNow':{
+        const item=project(v)
+        if(item&&!chatDraft.trim()){
+          chatDraft='What happened on '+item.name+', who is handling it, and what do you recommend?'
+          render()
+        }
+        $('.composer textarea')?.focus()
+        break
+      }
+      case 'draftChecks':return draftChecks(s,v)
+      case 'chiefRepair':
+        if(t.disabled)break
+        t.disabled=true
+        try{await post('start',JSON.parse(v))}
+        finally{t.disabled=false}
+        break
+      case 'readUpdate':{const [id,time]=v.split('|');localStorage.setItem('chief-seen-'+id,time);render();break}
       case 'suggestions': memoryTab('Lessons'); go('Memory'); break
       case 'memory-tab': memoryTab(v); render(); break
       case 'memory': memoryDialog(s,v,{esc,submit,area,modal,select}); break
@@ -2691,6 +2563,7 @@ document.addEventListener('click', async (e) => {
         document.body.classList.toggle('collapse')
         break
       case 'tab':
+        t.closest('dialog:has([data-form=commands])')?.close()
         filter = false
         go(v)
         break
@@ -2704,7 +2577,7 @@ document.addEventListener('click', async (e) => {
         modal('Notifications', '', feed(s.activity.filter((x) => x.alert)))
         break
       case 'latest': return latest(p,s,{modal,btn,esc})
-      case 'work': return work(p,{modal,btn,esc,post,render})
+      case 'work': return work(p,{modal,btn,esc,post,render,s,go,sync})
       case 'fillProfiles':return previewProfiles(s,{modal,esc,submit})
       case 'staffing':return teamDialog(s,{modal,submit,esc,btn,roleName,go:k=>{leaveSetup();go(k)}})
       case 'onboard':return onboard(v,s,{post,go,render})

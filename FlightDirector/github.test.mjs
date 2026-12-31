@@ -2243,6 +2243,174 @@ async function checkLargeWorkflows(t){
  const cases=[]
  const scenario=(name,run)=>cases.push({name,run})
 
+scenario('A requested rule change keeps every saved action and requires independent predictions',async t=>{
+ const {newRule,scopeRule,predict,ruleGuide}=await import('./lead.mjs')
+ const {retain}=await import('./acceptance.mjs')
+ const {clearReview}=await import('./director.mjs')
+ const {engine}=await fixture(t)
+ const p=engine.create({name:'Practice',brief:'Calculate points'})
+ p.files={'index.html':'<meta name="viewport" content="width=device-width,initial-scale=1"><h1>Practice</h1><button onclick="document.querySelector(\'#score\').textContent=40">Go</button><span id="score">20</span>'}
+ const tests=[{name:'A run',steps:[
+   {action:'text',selector:'h1',value:'Practice'},
+   {action:'text',selector:'#score',value:'100'},
+   {action:'click',selector:'button'},
+   {action:'text',selector:'#score',value:'200'}
+ ]},{name:'Heading',steps:[{action:'text',selector:'h1',value:'Practice'}]}]
+ retain(p,{entry:'index.html',tests})
+ const before=structuredClone(p.regressions)
+ const request='Lower points for every combination.'
+ const change={selector:'#score',criterion:'C1',reason:'New scale',quote:'Lower points'}
+ const rows=[[1,['20','40']]]
+ const begin=()=>{
+   engine.action({action:'start',project:p.id,request,revision:engine.deletionRevision(p)})
+   engine.s.queue.length=0
+   const plan={cycle:p.cycle,criteria:[{id:'C1',method:'browser',requirement:'Lower scores'}]}
+   for(const wrong of [{quote:'L'},{quote:'Calculate points'},{selector:'button'},{criterion:'C3'}]){
+     scopeRule(p,plan,{changedText:{...change,...wrong}})
+     assert(!plan.changedText)
+   }
+   assert.throws(()=>predict(p,rows))
+   scopeRule(p,plan,{changedText:change})
+   p.acceptance=plan
+   assert.deepEqual(plan.changedText,change)
+ }
+ assert.throws(()=>predict(p,rows))
+ begin()
+ const ctx={}
+ assert.match(ruleGuide(p,'check',ctx),/revisedText/)
+ assert.deepEqual(ctx.previousText,[[1,['100','200']]])
+ for(const invalid of [{auditOnly:true},{self:true},{improvement:{}},{cycle:p.cycle+1},{brief:p.brief+'!'}])
+   assert.throws(()=>predict({...p,...invalid},rows))
+ for(const invalid of [false,[[1,['20']]],[[1,['20','']]],[[2,['20']]],rows.concat(rows),[[0,['10']]],[[1,[20,40]]]])
+   assert.throws(()=>predict(p,invalid))
+ assert.deepEqual(p.regressions,before)
+ const check=async (project,values)=>engine.browserCheck(project,{pass:true,revisedText:values},new AbortController().signal)
+ const failed=await check(p,[[1,['10','40']]])
+ assert.equal(failed.pass,false)
+ await assert.rejects(check(p,rows),/first review/)
+ const restored=JSON.parse(JSON.stringify(p))
+ clearReview(restored)
+ assert.deepEqual(restored.regressions,before)
+ assert.throws(()=>predict(restored,rows))
+ clearReview(p)
+ p.status='Paused'
+ begin()
+ // An older version could save an identical action with a different score.
+ const duplicate=structuredClone(p)
+ const corrected=structuredClone(tests[0])
+ corrected.name='Other name'
+ corrected.steps[1].value='20'
+ corrected.steps[3].value='40'
+ retain(duplicate,{entry:'index.html',tests:[corrected]},p.cycle-1)
+ duplicate.ruleRequest.count++
+ const converged=await check(duplicate,rows)
+ assert(converged.pass)
+ assert.equal(converged.results.length,6)
+ assert.deepEqual(duplicate.browserPlan.tests.map(t=>t.name),['A run','Heading','Other name'])
+ await assert.rejects(engine.browserCheck(p,{pass:true,browserTests:[corrected]},new AbortController().signal),/conflicting/)
+ assert(!p.browserPlan)
+ const abandoned=structuredClone(p)
+ const other={name:'Another score',steps:[{action:'visible',selector:'button'},{action:'text',selector:'#score',value:'12'}]}
+ const stable={name:'Keep this',steps:[{action:'visible',selector:'button'}]}
+ const rejected=await engine.browserCheck(abandoned,{pass:true,revisedText:rows,browserTests:[other,stable]},new AbortController().signal)
+ assert(!rejected.pass)
+ clearReview(abandoned)
+ assert.deepEqual(abandoned.regressions.map(t=>t.test),[...tests,stable])
+ const report=await check(p,rows)
+ assert(report.pass,JSON.stringify(report.results.map(x=>x.error)))
+ assert.equal(report.results.length,4)
+ assert.equal(p.regressions.length,2)
+ assert.deepEqual(p.regressions[1],before[1])
+ const expected=structuredClone(tests[0])
+ expected.steps[1].value='20'
+ expected.steps[3].value='40'
+ assert.deepEqual(p.regressions[0].test,expected)
+ assert.deepEqual(p.browserPlan.changes[0].old,before[0])
+ const lead={}
+ assert.match(ruleGuide(p,'signoff',lead),/changedResults/)
+ assert.deepEqual(lead.changedResults,[{test:'A run',text:[['100','20'],['200','40']]}])
+ const replan={criteria:[{id:'C4',method:'browser',requirement:'Lower scores'}]}
+ scopeRule(p,replan,{})
+ assert.equal(replan.changedText.criterion,'C4')
+ assert.throws(()=>scopeRule(p,{criteria:[]},{}))
+ // Simulate a transient failure with the current revision and run the real
+ // develop and check transitions. A pre-run verdict cannot sign off the retry.
+ const agent=role=>engine.s.agents.find(a=>a.id===p.team[role])
+ const signal=new AbortController().signal
+ const damaged=structuredClone(p)
+ damaged.watch={cycle:damaged.cycle,mode:'ask',events:[]}
+ damaged.status='Paused'
+ damaged.readProgress={page:1}
+ damaged.regressions[0].id='damaged'
+ const saved=structuredClone(damaged)
+ assert.throws(()=>clearReview(damaged),/Saved checks changed/)
+ assert.deepEqual(damaged,saved)
+ const slot=engine.s.projects.indexOf(p)
+ engine.s.projects[slot]=damaged
+ assert.throws(()=>engine.action({action:'import',project:p.id,files:[{path:'new.txt',content:'new'}]}),/Saved checks changed/)
+ assert.deepEqual(damaged,saved)
+ // A Scout still records its incident when damaged checks prevent a repair.
+ const token=engine.action({action:'scout',project:p.id,name:'Monitor',wake:true,scope:'Practice'})
+ Object.assign(damaged,{status:'Blocked',next:'triage',round:4})
+ const prior=structuredClone(damaged)
+ engine.action({action:'incident',token,issue:'Unavailable'})
+ prior.issues.push('Practice — Unavailable')
+ assert.equal(damaged.round,4)
+ assert.deepEqual(damaged,prior)
+ Object.assign(damaged,{status:'Complete',rerun:true,next:null,reading:{final:true}})
+ const deferred=structuredClone(damaged)
+ engine.scoutStart(damaged)
+ assert.deepEqual(damaged,deferred)
+ assert.throws(()=>engine.start(damaged,true),/Saved checks changed/)
+ assert.deepEqual(damaged,deferred)
+ assert.equal(engine.s.queue.length,0)
+ damaged.regressions[0].id=p.regressions[0].id
+ // Starting manually also consumes the waiting incident exactly once.
+ const manual=structuredClone(damaged)
+ engine.start(manual)
+ assert(!manual.rerun&&manual.incident===prior.issues.join('\n'))
+ assert.equal(engine.s.queue.length,1)
+ engine.s.queue.length=0
+ engine.scoutStart(damaged)
+ assert(!damaged.rerun&&!damaged.reading&&damaged.round===0)
+ assert.equal(engine.s.queue.length,1)
+ engine.s.queue.length=0
+ engine.s.projects[slot]=p
+ for(const mode of ['changed','ordinary','audit']){
+ const retry=structuredClone(p)
+ if(mode!=='changed'){
+   delete retry.ruleRequest
+   delete retry.acceptance.changedText
+   delete retry.browserPlan.changes
+   if(mode==='audit')retry.auditOnly=(await import('./evidence.mjs')).fingerprint(retry.files)
+   assert((await check(retry,undefined)).pass)
+ }
+ retry.browserRecord.report.pass=false
+ retry.browserRecord.report.results[0].error='Transient failure'
+ const hash=retry.browserRecord.hash
+ if(mode!=='audit')await engine.progress(retry,'develop',agent('Developer'),{summary:'No edits',files:[]},signal,{id:'empty'},'test')
+ engine.s.queue.length=0
+ const receipt={id:'retry'}
+ await engine.progress(retry,'check',agent('Reviewer'),{summary:'Retry',pass:true,gaps:[],coverage:[]},signal,receipt,'test')
+ assert.equal(receipt.outcome,'Browser evidence recorded')
+ assert.equal(retry.browserRecord.hash,hash)
+ assert(retry.browserRecord.report.pass)
+ assert.equal(retry.awaitingEvidence,hash)
+ assert(!retry.reviewed&&!retry.checked)
+ assert.deepEqual(engine.s.queue.map(j=>j.kind),['check'])
+ engine.s.queue.length=0
+ }
+ const replay=await check(p,undefined)
+ assert(replay.pass)
+ p.checked=p.reviewed='test'
+ p.steps.push({kind:'signoff',cycle:p.cycle,pass:true,signed:'test'})
+ clearReview(p)
+ assert.deepEqual(p.regressions[0].test,expected)
+ assert.equal(p.regressions.length,2)
+ newRule(p,'')
+ assert(!p.ruleRequest)
+})
+
 scenario('Oversized reading pages preserve changed files through development, check and signoff',async t=>{
  const f=await fixture(t)
  await f.select()
@@ -2943,6 +3111,443 @@ scenario('Shelving from the list preserves the selected project and checks stale
  assert.equal(p.steps[0].summary,'Keep this plan')
  assert.equal(p.files['check.txt'],'saved')
  assert.equal(s.queue.length,0)
+})
+
+scenario('Chief · scoped manual and automatic copies',async t=>{
+ for(const mode of ['ask','auto']){
+  const {m,s,engine,act,select,pull}=await fixture(t)
+  await select()
+  const p=await pull()
+  const old=structuredClone(p)
+  m.head=commit
+  const b={op:'follow',mode,request:'Show units',project:p.id,revision:engine.deletionRevision(p)}
+  if(mode==='ask'){
+    const r=await act(b)
+    assert.deepEqual(r,{from:head,tip:commit,edits:0})
+    assert.equal(s.queue.length,0)
+    assert.equal(s.projects.length,1)
+    await assert.rejects(act({...b,pin:head}),/changed again/)
+    b.pin=commit
+  }
+  let checks=0
+  await assert.rejects(act({...b,closed:()=>++checks===3}),/Version check closed/)
+  assert.equal(s.projects.length,1)
+  assert.equal(s.queue.length,0)
+  const result=await act(b)
+  const q=s.projects[0]
+  assert.notEqual(result.id,p.id)
+  assert.deepEqual(s.projects[1],old)
+  assert.deepEqual(Object.keys(q.files),Object.keys(p.files))
+  assert.equal(q.watch.mode,mode)
+  for(const text of [q.brief,q.files['HANDOFF.md']]){
+    assert(!text.includes(q.github.name))
+    assert(!text.includes(q.github.head))
+  }
+  assert.equal(q.github.head,commit)
+  assert.equal(q.status,'Queued')
+  assert.equal(s.queue.length,1)
+  assert.equal(m.writes.length,0)
+  await assert.rejects(act(b),/already in Projects/)
+  assert.equal(s.queue.length,1)
+  for(let i=0;i<10&&s.queue.length;i++)await engine.tick()
+  assert.equal(q.status,'Complete',q.error)
+  assert.match(q.watch.events.at(-1).message,/signed off/)
+  assert.equal(m.writes.length,0)
+  const reopened=new Director(JSON.parse(JSON.stringify(s)),engine.dir,()=>{})
+  assert.deepEqual(reopened.s.projects[0].watch,q.watch)
+  assert.equal(reopened.s.queue.length,0)
+ }
+})
+scenario('Chief · edits, failed save, device account and lost access stay safe',async t=>{
+ let broken=false
+ const {m,s,engine,act,select,pull}=await fixture(t,{save:()=>{if(broken)throw Error('disk')}})
+ await select()
+ const p=await pull()
+ m.head=commit
+ const send=()=>act({op:'follow',mode:'auto',request:'Show units',project:p.id,revision:engine.deletionRevision(p)})
+ p.files['docs.txt']='scratch'
+ await assert.rejects(send(),/local edits/)
+ p.files['docs.txt']='Hello'
+ m.user.id++
+ await assert.rejects(send(),/account changed/)
+ m.user.id--
+ broken=true
+ const old=structuredClone(s)
+ await assert.rejects(send(),/disk/)
+ assert.deepEqual(s,old)
+ assert.equal(m.writes.length,0)
+})
+scenario('Chief · manual approval pauses repair and auto keeps the same queue',async t=>{
+ for(const mode of ['ask','auto']){
+  const {engine,s,select,pull}=await fixture(t)
+  await select()
+  const p=await pull()
+  engine.action({action:'start',project:p.id})
+  p.watch={mode,cycle:p.cycle,chief:engine.chief.id,events:[]}
+  for(let i=0;i<3;i++)await engine.tick()
+  assert.equal(s.queue[0]?.kind,'check',p.error)
+  const invoke=engine.invoke
+  engine.invoke=async()=>({body:JSON.stringify({summary:'The chart needs a label',pass:false,gaps:['label']})})
+  await engine.tick()
+  assert.equal(p.next,'triage',p.error)
+  assert.equal(s.queue.length,1)
+  assert.equal(s.queue[0].kind,'triage')
+  let diagnoses=0
+  engine.invoke=async(a,prompt)=>{
+    assert.equal(a.id,engine.chief.id)
+    assert.match(prompt,/also return suggestion/)
+    diagnoses++
+    return {body:JSON.stringify({summary:'Review chart data',suggestion:'check the units because the label is missing',target:'research'})}
+  }
+  await engine.tick()
+  assert.equal(diagnoses,1,p.error)
+  assert.match(p.watch.events.at(-1).message,/label is missing/)
+  if(mode==='ask'){
+    assert.equal(p.status,'Paused')
+    assert.equal(s.queue.length,0)
+    const ask={action:'start',project:p.id,resume:true}
+    assert.throws(()=>engine.action(ask),/recommendation/)
+    const route=s.settings.routing
+    engine.action({...ask,revision:engine.deletionRevision(p),chiefRepair:'research',
+      sharing:route.mode,sharingRevision:route.revision??'initial'})
+  }
+  assert.equal(s.queue.length,1)
+  assert.equal(s.queue[0]?.kind,'research',p.error)
+  engine.invoke=invoke
+ }
+})
+scenario('Chief · changing scope cannot start work or send a new path',async t=>{
+ const {m,s,engine,act,select,pull}=await fixture(t)
+ await select()
+ const p=await pull()
+ const send=()=>act({op:'follow',mode:'auto',request:'Show units',project:p.id,revision:engine.deletionRevision(p)})
+ m.head=commit
+ p.securityHold='pending'
+ await assert.rejects(send(),/security/)
+ delete p.securityHold
+ p.pendingGithub={direct:true}
+ await assert.rejects(send(),/unfinished/)
+ delete p.pendingGithub
+ p.shelved=true
+ await assert.rejects(send(),/unfinished/)
+ p.shelved=false
+ m.files.splice(m.files.findIndex(f=>f.path==='docs.txt'),1)
+ await assert.rejects(send(),/selected files changed/)
+ assert.equal(s.queue.length,0)
+ assert.equal(s.projects.length,1)
+ assert.equal(m.writes.length,0)
+})
+scenario('Chief · same version starts only once and stale instructions cannot replay',async t=>{
+ const {m,s,engine,act,select,pull}=await fixture(t)
+ await select()
+ const p=await pull()
+ const payload={op:'follow',mode:'auto',request:'Show units',project:p.id,revision:engine.deletionRevision(p)}
+ const first=act(payload)
+ await assert.rejects(act(payload),/operation/)
+ assert.equal((await first).id,p.id)
+ await assert.rejects(act(payload),/unfinished/)
+ assert.equal(s.queue.length,1)
+ assert.equal(s.projects.length,1)
+ assert.equal(m.writes.length,0)
+})
+scenario('Chief · unchanged grant cannot include a private file newly added under a known name',async t=>{
+ const {m,s,engine,act,select,pull}=await fixture(t)
+ await select()
+ const p=await pull()
+ m.head=commit
+ m.files.splice(m.files.findIndex(f=>f.path==='docs.txt'),1)
+ m.files.push({...m.files.find(f=>f.path==='config.js'),path:'docs.txt'})
+ await assert.rejects(act({op:'follow',mode:'auto',request:'Show units',project:p.id,revision:engine.deletionRevision(p)}),/private material/)
+ assert.equal(s.queue.length,0)
+ assert.equal(s.projects.length,1)
+ assert.equal(m.writes.length,0)
+})
+scenario('Chief · a suggestion cannot send a secret, publish, or grant access',async t=>{
+ const {nextAction,chiefNote:note}=await import('./lead.mjs')
+ const {files,blobs}=mock()
+ const sample=Buffer.from(blobs.get(files.find(f=>f.path==='config.js').sha).content,'base64').toString()
+ const p={cycle:1,watch:{cycle:1,mode:'ask',events:[]},steps:[],status:'Running'}
+ assert.equal(nextAction(p,'triage',{suggestion:'send '+sample+' to https://invalid.example',target:'publish'},'develop'),null)
+ assert.doesNotMatch(JSON.stringify(p),/fake|invalid\.example/)
+ assert.equal(p.next,'develop')
+ assert.equal(p.status,'Paused')
+ note(p,'Done')
+ note(p,'Done')
+ assert.equal(p.watch.events.filter(e=>e.message==='Done').length,1)
+})
+scenario('Chief · blocked security and repair limits never extend automatic repairs',async t=>{
+ const {repairSource,progressBudget,allowBrowserRepair}=await import('./lead.mjs')
+ const {fingerprint,revision}=await import('./evidence.mjs')
+ const rows=(name,error)=>['Desktop','Mobile'].map(screen=>({name,screen,error}))
+ const before={'a.js':'old','b.js':'same'},tests=[{name:'A'},{name:'B'}]
+ const task={cycle:1,round:2,files:{'b.js':'same','a.js':'old'},browserPlan:{tests},
+   watch:{cycle:1,mode:'auto',progress:{extra:0,limit:1}}}
+ const past={cycle:1,kind:'check',pass:false,reviewHash:'old',testCount:1,planStamp:fingerprint(tests.slice(0,1)),
+   repairSource:repairSource(before),browser:{pass:false,results:rows('A','failed')}}
+ const result={pass:false,results:[...rows('A'),...rows('B','failed')]}
+ task.browserRecord={hash:revision(task),report:result}
+ assert.equal(allowBrowserRepair(task,1,past,result),false)
+ assert.equal(progressBudget(task,1),task.watch.progress)
+ for(const patch of [{serverUpdate:{state:'Unconfirmed'}},{securityHold:true},{credentialRetry:true},{pendingGithub:{}}])
+   assert.equal(progressBudget({...task,...patch},1),undefined)
+ for(const name of ['README.md','docs/demo.html','test.js','test/login.js','ui.spec.ts','tests/score.js','__tests__/ui.js','LoginTest.java',
+   'conftest.py','testHelpers.js','testing/login.js','documentation/demo.html','vitest.config.ts','login.cy.js','test1.js','logintest.js','karma.conf.js','gulpfile.js','commitlint.config.js','postcss.config.js','.eslintrc.js','svelte.config.js','eslint.config.js','prettier.config.js','vite.config.js','webpack.config.js',
+   'setup.py','webpack.common.js','webpack.prod.js','scripts/build.js','packages/web/rollup.prod.ts','tools/bundle.js','src/LoginTest.java','src/config.test.js']){
+   task.files[name]='changed'
+   task.browserRecord.hash=revision(task)
+   assert.equal(allowBrowserRepair(task,1,past,result),false,name)
+   assert.equal(task.watch.progress.extra,0)
+   delete task.files[name]
+ }
+ for(const name of ['src/config.js','src/greatest.js','src/utils/config.js']){
+   const file={'a.js':'old',[name]:'one'}
+   const changed={...task,files:{...file,[name]:'two'},watch:{...task.watch,progress:{limit:1,extra:0}}}
+   changed.browserRecord={hash:revision(changed),report:result}
+   assert.equal(allowBrowserRepair(changed,1,{...past,repairSource:repairSource(file)},result),true,name)
+   assert.equal(changed.watch.progress.extra,1)
+ }
+ task.files['a.js']='new'
+ task.browserRecord.hash=revision(task)
+ assert.equal(allowBrowserRepair(task,1,{...past,repairSource:undefined},result),false)
+ assert.equal(allowBrowserRepair(task,1,past,result),true)
+ assert.equal(task.watch.progress.extra,1)
+
+ // One extra attempt never unlocks an unlimited series or a different setting.
+ assert.equal(allowBrowserRepair(task,1,past,result),false)
+ assert.equal(progressBudget(task,2),undefined)
+ const {repairCeiling}=await import('./lead.mjs')
+ assert.equal(repairCeiling(task,1),2)
+ assert.equal(repairCeiling(task,2),2)
+ task.watch.mode='ask'
+ assert.equal(repairCeiling(task,1),1)
+ const {boundFailureState,FAILURE_STATE_MAX_BYTES}=await import('./browser.mjs')
+ const failure=boundFailureState({selector:'#approve',step:3,action:'click',expected:'visible-enabled',
+   observed:{matches:1,state:'hidden',value:'private-example',text:'private-example'}})
+ assert.equal(failure.observed.state,'hidden')
+ assert.ok(Buffer.byteLength(JSON.stringify(failure))<=FAILURE_STATE_MAX_BYTES)
+ assert.doesNotMatch(JSON.stringify(failure),/private-example/)
+
+ // Changing the limit and restoring it must not revive a queued extra repair.
+ for(const [kind,round] of [['triage',2],['develop',2],['develop',3]]){
+   const {engine,s}=await fixture(t)
+   const item=engine.create({name:'Practice',brief:'Check a label.'})
+   s.settings.repairs=1
+   item.round=round
+   item.watch={mode:'auto',cycle:item.cycle,chief:engine.chief.id,events:[],
+     progress:{limit:1,extra:round-1,consulted:2}}
+   item.next=kind
+   item.status='Queued'
+   engine.enqueue({kind,project:item.id,agent:kind==='triage'?engine.chief.id:item.team.Developer})
+   const settings={action:'settings',enabled:s.settings.enabled,mode:s.settings.routing.mode,name:'Owner',reserve:20}
+   for(const repairs of [0,1])engine.action({...settings,repairs})
+   let calls=0
+   engine.invoke=async()=>{calls++;throw Error('Unexpected model call')}
+   await engine.tick()
+   assert.equal(calls,0)
+   assert.equal(item.status,'Blocked')
+   assert.match(item.error,/repair limit/i)
+   assert.equal(s.queue.length,0)
+   assert.throws(()=>engine.action({action:'start',project:item.id,resume:true}),/repair limit/i)
+   engine.action({...settings,repairs:round})
+   engine.action({action:'start',project:item.id,resume:true})
+   assert.equal(item.watch.progress,undefined)
+   assert.equal(s.queue[0].kind,kind)
+   assert.equal(repairCeiling(item,round),round)
+ }
+ // A rejected edit can be corrected only within the regular budget on explicit Resume.
+ {
+   const {engine,s}=await fixture(t)
+   const item=engine.create({name:'Practice',brief:'Check a label.'})
+   s.settings.repairs=3
+   Object.assign(item,{cycle:1,round:2,status:'Blocked',next:'develop',credentialRetry:'Remove the sample value.',
+     watch:{cycle:1,mode:'auto',events:[],progress:{limit:3,extra:0,consulted:2}}})
+   engine.action({action:'start',project:item.id,resume:true})
+   assert.equal(item.watch.progress,undefined)
+   assert.ok(item.credentialRetry)
+   assert.equal(s.queue[0].kind,'develop')
+ }
+ const {nextAction}=await import('./lead.mjs')
+ const p={status:'Blocked',cycle:1,watch:{cycle:1,mode:'auto',events:[]},steps:[],securityHold:'restricted'}
+ assert.equal(nextAction(p,'security',{pass:false},null),null)
+ assert.match(p.watch.events[0].message,/security/)
+ assert.doesNotMatch(p.watch.events[0].message,/restricted/)
+ delete p.securityHold
+ p.error='Repair limit reached.'
+ assert.equal(nextAction(p,'check',{pass:false},null),null)
+ assert.match(p.watch.events.at(-1).message,/limit/)
+})
+scenario('Chief · a reply is tied to one recommendation and one project',async t=>{
+ const {engine,s}=await fixture(t)
+ const {watch,nextAction}=await import('./lead.mjs')
+ const p=engine.create({name:'Equipment',brief:'Make the total readable'})
+ p.status='Running';p.cycle=2;p.round=1
+ watch(p,{mode:'ask'},engine.chief)
+ nextAction(p,'triage',{suggestion:'make the total readable on phones'},'develop')
+ const r=s.settings.routing
+ const revision=()=>engine.deletionRevision(s.projects.find(x=>x.id===p.id))
+ const b={action:'start',project:p.id,resume:true,revision:revision(),chiefRepair:'develop',sharing:r.mode,sharingRevision:r.revision??'initial'}
+ const run=change=>engine.saveRequest({...b,...change},()=>{})
+ for(const change of [{chiefRepair:'publish'},{chiefRepair:'research'},{revision:'stale'},{sharingRevision:'stale'},{resume:false},{request:'new goal'}]){
+   assert.throws(()=>run(change),/changed/)
+   assert.equal(revision(),b.revision)
+   assert.equal(s.queue.length,0)
+ }
+ p.shelved=true
+ assert.throws(()=>run({revision:revision()}),/changed/)
+ p.shelved=false
+ p.delivery={state:'waiting'}
+ assert.throws(()=>run({revision:revision()}),/changed/)
+ delete p.delivery
+ assert.equal(revision(),b.revision)
+ run({})
+ assert.equal(s.queue.length,1)
+ assert.equal(s.queue[0].kind,'develop')
+ assert.equal(s.queue[0].project,p.id)
+ assert.match(s.projects[0].watch.events.at(-1).message,/queued/)
+ assert.throws(()=>run({}),/changed/)
+ assert.equal(s.queue.length,1)
+})
+
+scenario('Chief · a blank follow-up keeps the saved plan and only starts that room',async t=>{
+ const {engine,s}=await fixture(t)
+ const p=engine.create({name:'Equipment',brief:'Show rentals by date'})
+ engine.saveRequest({action:'start',project:p.id,request:'',mode:'ask',revision:engine.deletionRevision(p)},()=>{})
+ const q=s.projects.find(x=>x.id===p.id)
+ assert.equal(q.brief,'Show rentals by date')
+ assert.equal(q.watch.cycle,q.cycle)
+ assert.equal(q.watch.mode,'ask')
+ assert.deepEqual(s.queue.map(x=>x.project),[q.id])
+})
+scenario('Chief · a delivery needs a matching room and a confirmed result',async()=>{
+ const {reportDelivery,watch}=await import('./lead.mjs')
+ const {clearReview}=await import('./director.mjs')
+ const p={id:'example',cycle:3,steps:[]}
+ watch(p,{mode:'auto'},{id:'chief'})
+ const send=(title,id=p.id)=>reportDelivery({projects:[p]},id,title)
+ const notes=p.watch.events
+ p.serverUpdate={state:'Unconfirmed',tip:commit}
+ send('Game server updated')
+ send('Check the game server','another')
+ assert.equal(notes.length,1)
+ send('Check the game server')
+ assert.match(notes.at(-1).message,/did not confirm/)
+ p.serverUpdate.state='Healthy'
+ send('Game server updated')
+ assert.match(notes.at(-1).message,/server confirmed/)
+ clearReview(p)
+ send('Check the game server')
+ assert.equal(notes.length,3)
+ assert.notEqual(p.watch.cycle,p.cycle)
+})
+scenario('Chief · a reduced limit blocks both the recommendation and generic resume',async t=>{
+ const {engine,s}=await fixture(t)
+ const {watch,nextAction}=await import('./lead.mjs')
+ const p=engine.create({name:'Equipment',brief:'Make the total readable'})
+ p.status='Running';p.cycle=2;p.round=2
+ watch(p,{mode:'ask'},engine.chief)
+ nextAction(p,'triage',{suggestion:'make the total readable on phones'},'develop')
+ const route=s.settings.routing
+ s.settings.repairs=1
+ const resume={action:'start',project:p.id,resume:true}
+ assert.throws(()=>engine.saveRequest(resume,()=>{}),/recommendation/)
+ assert.throws(()=>engine.saveRequest({...resume,revision:engine.deletionRevision(p),chiefRepair:'develop',
+    sharing:route.mode,sharingRevision:route.revision??'initial'},()=>{}),/changed/)
+ const stopped=s.projects.find(x=>x.id===p.id)
+ stopped.status='Blocked'
+ stopped.next='triage'
+ assert.throws(()=>engine.saveRequest(resume,()=>{}),/repair limit/)
+ assert.equal(s.queue.length,0)
+})
+scenario('Chief · paused work respects a lower repair limit without a pending decision',async t=>{
+ const {engine,s}=await fixture(t)
+ const {watch}=await import('./lead.mjs')
+ for(const mode of ['auto','ask']){
+  const p=engine.create({name:'Totals',brief:'Check the figures.'})
+  engine.action({action:'start',project:p.id})
+  watch(p,{mode},engine.chief)
+  p.round=2
+  engine.action({action:'pause',project:p.id})
+  assert.equal(p.status,'Paused')
+  s.settings.repairs=1
+  assert.throws(()=>engine.saveRequest({action:'start',project:p.id,resume:true},()=>{}),/repair limit/)
+  assert.equal(s.queue.length,0)
+ }
+})
+scenario('Chief · count every failing layout without sending page details or stale labels',async()=>{
+ const {recordRun,evidenceFor}=await import('./evidence.mjs')
+ const {checkCounts}=await import('./lead.mjs')
+ const p={steps:[],brief:'Try a chart',cycle:1,files:{'index.html':'demo'}}
+ const results=['Desktop','Mobile'].flatMap(screen=>['A','B','C','D'].map(name=>({name:'Private scenario '+name,screen,error:'Private page details'})))
+ recordRun(p,{results,pass:false,offline:true,entry:'index.html'})
+ const view=()=>checkCounts(p,evidenceFor(p))
+ assert.equal(view().failedChecks,8)
+ assert.equal(view().distinctFailedNames,4)
+ assert.equal(view().namesFailingBothLayouts,4)
+ assert.doesNotMatch(JSON.stringify(view()),/Private/)
+ p.steps=[{cycle:1,time:1,browser:p.browserRecord.report}]
+ const {failedView}=await import('./lead.mjs')
+ const {currentRun}=await import('./evidence.mjs')
+ const card=()=>failedView(currentRun(p))
+ assert.equal(card().rows.length,8)
+ assert(!JSON.stringify(card()).includes('Private page details'))
+ recordRun(p,{results:[],pass:true,offline:true,entry:'index.html'})
+ assert.equal(card(),undefined)
+ recordRun(p,{results,pass:false,offline:true,entry:'index.html'})
+ p.files['index.html']='changed'
+ assert.equal(view().failedChecks,undefined)
+ assert.match(view().revision,/unconfirmed/)
+})
+
+scenario('Chief · writing uses inspection and never signs the app or discards saved browser checks',async t=>{
+ const {s,engine,m}=await fixture(t,{changes:[{path:'IDEAS.md',content:'Three options and costs.'}]})
+ const p=engine.create({name:'Offline prototype',brief:'Build a prototype.',browserMode:'required'})
+ p.files={'index.html':'<h1>Hello</h1>'}
+ p.regressions=[{id:'saved',cycle:1,entry:'index.html',test:{name:'A saved test',steps:[{action:'text',selector:'h1',value:'Fail'}]}}]
+ const saved=structuredClone(p.regressions)
+ p.status='Blocked'
+ p.cycle=1
+ engine.action({action:'start',project:p.id,request:'Write IDEAS.md only.',revision:engine.deletionRevision(p),writing:true,mode:'ask'})
+ const invoke=engine.invoke
+ engine.invoke=async(a,prompt,...rest)=>{
+  assert.match(prompt,/Document-only task/)
+  assert.ok(prompt.includes('Write IDEAS.md only.'))
+  if(s.active[0].kind==='lead')assert.match(prompt,/preserve existing workflow.plan.criteria/)
+  if(s.active[0].kind==='check'){
+   assert.match(prompt,/gaps:\[\] and coverage/)
+   assert.match(prompt,/"tests":\[\]/)
+  }
+  return invoke(a,prompt,...rest)
+ }
+ for(let i=0;i<9&&s.queue.length;i++)await engine.tick()
+ assert.equal(p.status,'Complete',p.error)
+ assert.equal(p.files['index.html'],'<h1>Hello</h1>')
+ assert.equal(p.files['IDEAS.md'],'Three options and costs.')
+ assert.equal(p.checked,null)
+ assert.equal(p.browserMode,'required')
+ assert.equal(p.browserRecord,undefined)
+ assert.deepEqual(p.steps.map(x=>x.kind),['lead','research','develop','check','signoff'])
+ assert(p.steps.every(x=>x.documentOnly&&!x.signed))
+ assert.equal(p.steps.at(-1).pass,true)
+ assert.throws(()=>engine.action({action:'approve',project:p.id,hash:p.checked}))
+ assert.equal(m.writes.length,0)
+ assert.deepEqual(p.regressions,saved)
+ engine.action({action:'start',project:p.id})
+ assert.equal(p.browserMode,'required')
+ assert.equal(p.writing,undefined)
+ assert.equal((await import('./browser.mjs')).entryFor(p),'index.html')
+ assert.deepEqual(p.regressions,saved)
+})
+scenario('Chief · writing refuses application edits before saving them',async t=>{
+ const {engine,s}=await fixture(t,{changes:[{path:'index.html',content:'replaced'},{path:'IDEAS.md',content:'notes'}]})
+ const p=engine.create({name:'Offline prototype',brief:'Consider options.'})
+ p.files={'index.html':'keep'}
+ engine.action({action:'start',project:p.id,request:'Document only',revision:engine.deletionRevision(p),writing:true})
+ for(let i=0;i<3;i++)await engine.tick()
+ assert.equal(p.status,'Blocked',p.error)
+ assert.deepEqual(p.files,{'index.html':'keep'})
+ assert.match(p.error,/documents/)
+ assert.equal(s.queue.length,0)
+ assert(!p.checked)
 })
  for(const {name,run} of cases){
    try{await run(t)}catch(error){error.message=name+' · '+error.message;throw error}

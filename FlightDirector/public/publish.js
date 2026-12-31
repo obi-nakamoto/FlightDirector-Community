@@ -238,7 +238,7 @@ export function signInScreen(button) {
   return `<h2>Choose your GitHub account</h2>
     <p>Already signed in on the GitHub website? Connect this app separately. For a private project, accept the owner’s invitation with the same account first.</p>
     <div class="tk-facts stack"><strong>First time on this computer?</strong>
-    <p>Get a code here, then enter it on GitHub. This signs you in to GitHub CLI on this computer using HTTPS. FD won’t set up a Git password helper. Never share the code in chat.</p>
+    <p>1. Choose Sign in with GitHub below. 2. Copy the code into GitHub in your browser and approve the connection. 3. Return here and choose your project. This signs you in to GitHub CLI on this computer using HTTPS. FD won’t set up a Git password helper. Never share the code in chat.</p>
     <div>${button('webLogin','Sign in with GitHub','GitBranch','primary')}</div>
     <div id="device-step" role="status"></div>
     <p>Already connected through GitHub CLI? Use that login to choose a project.</p>

@@ -1,6 +1,6 @@
 # Running the source preview
 
-Use Node.js 24. Run `node server.mjs` in this directory and open http://127.0.0.1:4317 on this computer. Use a fresh folder and a separate user profile. Read the repository README before connecting a provider. This preview derives from 1.0.39 and includes a proposed Restore fix. It has no desktop installer, update key or automatic feed.
+Use Node.js 24. Run `node server.mjs` in this directory and open http://127.0.0.1:4317 on this computer. Use a fresh folder and a separate user profile. Read the repository README before connecting a provider. Running directly from source does not enable automatic updates. For signed Community updates, use the [desktop installer](../README.md).
 
 ## Optional monitoring
 

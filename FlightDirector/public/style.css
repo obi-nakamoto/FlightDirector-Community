@@ -179,7 +179,7 @@ header,
   background: currentColor;
   flex: none;
 }
-aside {
+body > aside {
   position: fixed;
   inset: 0 auto 0 0;
   width: var(--side);
@@ -247,7 +247,7 @@ nav .label {
   color: var(--muted);
   font-size: 12px;
 }
-aside footer {
+body > aside footer {
   margin-top: auto;
   padding-top: 36px;
 }
@@ -735,6 +735,9 @@ details summary {
 summary:hover {
   color: var(--yellow);
 }
+.chief-update {
+  margin-bottom: 12px;
+}
 .notice {
   font-size: 13px;
   padding: 12px 15px;
@@ -800,7 +803,7 @@ hr {
   border-top: 1px solid var(--line);
 }
 @media (min-width: 901px) {
-  .collapse aside {
+  body.collapse > aside {
     display: none;
   }
   .collapse main {
@@ -831,12 +834,12 @@ hr {
   }
 }
 @media (max-width: 900px) {
-  aside {
+  body > aside {
     display: none;
     width: 230px;
     box-shadow: 0 0 0 100vw #0008;
   }
-  .collapse aside {
+  body.collapse > aside {
     display: flex;
   }
   main {

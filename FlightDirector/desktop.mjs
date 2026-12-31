@@ -37,7 +37,12 @@ const stable=consumer?feedURL(product.stableFeed):''
 if(consumer&&(!stable||!stable.endsWith('/stable/')||product.releaseRepo))throw Error('Invalid consumer release channel.')
 const save = () => atomic(settings, c)
 const exists = (p) => fs.existsSync(p)
-const release = lock(root)
+let release
+try { release=lock(root) }
+catch(e){
+  console.error(e.message.startsWith('This workspace is already in use') ? e.message : 'Flight Director could not open its workspace. Check folder permissions and try again.')
+  process.exit(1)
+}
 process.once('exit', release)
 mkdir(folder)
 mkdir(snapshots)

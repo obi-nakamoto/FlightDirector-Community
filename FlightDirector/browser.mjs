@@ -28,8 +28,8 @@ const types = {
 }
 const policy =
   "sandbox allow-scripts allow-same-origin allow-forms allow-modals; default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; img-src 'self' data: blob:; font-src 'self' data:; connect-src 'self'; frame-src 'none'; object-src 'none'; worker-src 'none'; form-action 'self'; base-uri 'self'"
-const shorten = (s, len = 220) =>
-  String(s).replace(/\s+/g, ' ').trim().slice(0, len)
+import { displaySelector, shorten, operations, assertions, perform, describeFailure } from './browsersteps.mjs'
+export { FAILURE_STATE_MAX_BYTES, boundFailureState, formatFailureState } from './browsersteps.mjs'
 
 export function entryFor(p) {
   if (p.self || p.browserMode === 'off') return null
@@ -50,27 +50,6 @@ export const testInstructions = `For the browser entry in context ("/" means FD 
 
 export class BrowserUnavailable extends Error {}
 export class InvalidPlan extends Error {}
-const operations = [
-  'fill',
-  'type',
-  'select',
-  'click',
-  'check',
-  'uncheck',
-  'press',
-  'reload',
-]
-const assertions = [
-  'text',
-  'contains',
-  'value',
-  'checked',
-  'visible',
-  'hidden',
-  'enabled',
-  'disabled',
-  'focused',
-]
 export function validateTests(tests, max = 16) {
   if (!Array.isArray(tests) || !tests.length || tests.length > max)
     throw new InvalidPlan('Provide 1–16 browserTests with expected outcomes.')
@@ -178,53 +157,6 @@ export async function openBrowser(signal) {
   )
 }
 
-async function perform(page, step) {
-  const { action, selector, value } = step
-  if (action === 'reload') return page.reload({ waitUntil: 'load' })
-  const target = page.locator('css=' + selector)
-  if (action === 'type') {
-    await target.selectText()
-    return target.pressSequentially(value)
-  }
-  if (action === 'select') return target.selectOption({ value })
-  if (action === 'fill' || action === 'press') return target[action](value)
-  if (['click', 'check', 'uncheck'].includes(action)) return target[action]()
-  if (['visible', 'hidden'].includes(action)) {
-    await target.waitFor({ state: action })
-    return action
-  }
-  await target.waitFor({ state: 'visible' })
-  if (['enabled', 'disabled', 'focused'].includes(action)) {
-    const state =
-      action === 'focused'
-        ? await target.evaluate((el) => el === document.activeElement)
-        : await target.isEnabled()
-    if (state !== (action !== 'disabled'))
-      throw Error('Expected ' + selector + ' to be ' + action)
-    return action
-  }
-  const end = Date.now() + 1600
-  let actual
-  do {
-    actual =
-      action === 'value'
-        ? await target.inputValue()
-        : action === 'checked'
-          ? String(await target.isChecked())
-          : shorten(await target.innerText(), 8192)
-    const expected = action === 'value' ? value : shorten(value, 300)
-    if (action === 'contains' ? actual.includes(expected) : actual === expected)
-      return shorten(actual, 320)
-    await delay(75)
-  } while (Date.now() < end)
-  throw Error(
-    'Expected ' +
-      JSON.stringify(value) +
-      ' but saw ' +
-      JSON.stringify(shorten(actual)),
-  )
-}
-
 async function scenario(
   browser,
   files,
@@ -257,6 +189,9 @@ async function scenario(
     fault ??= shorten(msg, 350)
   }
   let current = 'Load ' + entry
+  let page
+  let activeStep = null
+  let activeStepNumber = 0
   try {
     context.setDefaultTimeout(2400)
     context.setDefaultNavigationTimeout(5000)
@@ -350,7 +285,7 @@ async function scenario(
         await route.abort().catch(() => {})
       }
     })
-    const page = await context.newPage()
+    page = await context.newPage()
     page.on('pageerror', (e) => fail('Uncaught error · ' + e.message))
     page.on('console', (msg) => {
       if (msg.type() === 'error') fail('Console error · ' + msg.text())
@@ -401,13 +336,15 @@ async function scenario(
     )
       result.staticOnly = true
     for (const [index, step] of test.steps.entries()) {
+      activeStep = step
+      activeStepNumber = index + 1
       current =
         'Step ' +
         (index + 1) +
         ' · ' +
         step.action +
         ' ' +
-        (step.selector || '')
+        (step.selector ? displaySelector(step.selector) : '')
       // Only the coordinator can select this fault. The context is disposable.
       if (supplement?.blockWritesAt === index + 1) {
         await page.evaluate(() => {
@@ -444,21 +381,20 @@ async function scenario(
         result.observations.push({
           step: index + 1,
           action: step.action,
-          selector: step.selector,
-          expected: step.value ?? step.action,
+          selector: displaySelector(step.selector),
+          expected: step.action==='value' ? '(field value)' : step.value ?? step.action,
           actual,
         })
       if (fault) throw Error(fault)
       result.passed++
     }
+    activeStep = null
+    activeStepNumber = 0
     await delay(120)
     await inspect()
     if (fault) throw Error(fault)
   } catch (error) {
-    result.error =
-      current +
-      ' · ' +
-      (fault || shorten(error.message.replace(/\x1b\[[0-9;]*m/g, ''), 360))
+    await describeFailure(result, current, fault, error, page, activeStep, activeStepNumber)
   } finally {
     await context.close().catch(() => {})
   }
